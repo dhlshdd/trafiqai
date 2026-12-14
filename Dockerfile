@@ -1,21 +1,25 @@
-FROM node:24-alpine
+
+FROM node:22-bookworm-slim
 
 WORKDIR /app
 
+# Copy package files
 COPY package*.json ./
-RUN npm ci --omit=dev || npm install
 
+# Install all dependencies, including Vite
+RUN npm install
+
+# Copy project source
 COPY . .
+
+# Build frontend
 RUN npm run build
 
+# Production environment
 ENV NODE_ENV=production
 ENV PORT=4000
 
 EXPOSE 4000
 
-VOLUME ["/app/server/data"]
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-
-CMD ["node", "server/index.js"]
+# Start backend
+CMD ["npm", "start"]
