@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: trafiq-ai
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: FORCE_HTTPS
+        value: "true"
+      - key: TRAFIQ_JWT_SECRET
+        generateValue: true
+    disk:
+      name: trafiq-sqlite-data
+      mountPath: /app/server/data
+      sizeGB: 1

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
-import { api } from "../api/client";
+import { api, API_BASE } from "../api/client";
 import { useApp } from "../store/AppContext";
 import { SECURITY_LEVELS } from "../store/db";
 import { userWebsites } from "../store/engine";
@@ -27,7 +27,7 @@ export default function WebsiteDetail() {
 
   let hostname = "yourdomain.com";
   try { hostname = new URL(w.url).hostname; } catch { /* ignore */ }
-  const originBase = window.location.origin;
+  const originBase = API_BASE || window.location.origin;
 
   const verify = async () => {
     setBusy(true);

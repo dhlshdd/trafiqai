@@ -1,4 +1,9 @@
 const TOKEN_KEY = "trafiq_jwt_v2";
+export const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+
+export function apiUrl(path) {
+  return `${API_BASE}${path}`;
+}
 
 export function getStoredToken() {
   try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; }
@@ -16,7 +21,7 @@ async function request(method, path, body) {
   const headers = { "Content-Type": "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -24,9 +29,19 @@ async function request(method, path, body) {
 
   const text = await res.text();
   let data = {};
-  try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text }; }
+  let parsedJson = false;
+  try {
+    data = text ? JSON.parse(text) : {};
+    parsedJson = true;
+  } catch {
+    data = { error: text };
+  }
   if (!res.ok) {
-    const err = new Error(data.error || `Request failed (${res.status})`);
+    let message = data.error || `Request failed (${res.status})`;
+    if (!parsedJson && res.status === 404) {
+      message = "Backend API endpoint not found (404). Vercel static hosting does not run the Node.js + SQLite server — deploy the backend (Render/Railway/Docker) and set VITE_API_URL, or host the full-stack Docker app on Render.";
+    }
+    const err = new Error(message);
     err.status = res.status;
     err.data = data;
     throw err;
@@ -44,7 +59,7 @@ export const api = {
 
 export function connectSseStream(token, handlers) {
   if (!token || typeof EventSource === "undefined") return () => {};
-  const es = new EventSource(`/api/stream?token=${encodeURIComponent(token)}`);
+  const es = new EventSource(apiUrl(`/api/stream?token=${encodeURIComponent(token)}`));
   if (handlers.onFlow) es.addEventListener("flow_event", (e) => handlers.onFlow(JSON.parse(e.data)));
   if (handlers.onIncident) es.addEventListener("incident_alert", (e) => handlers.onIncident(JSON.parse(e.data)));
   if (handlers.onError) es.onerror = handlers.onError;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, getStoredToken } from "../../api/client";
+import { api, apiUrl, getStoredToken } from "../../api/client";
 import { useApp } from "../../store/AppContext";
 import { isThreatLog, websiteName } from "../../store/engine";
 import { MODEL_METRICS } from "../../ml/predict";
@@ -197,7 +197,7 @@ export function AdminSystemConfig() {
 
   const downloadBackup = async (name) => {
     try {
-      const res = await fetch(`/api/admin/backups/${encodeURIComponent(name)}`, {
+      const res = await fetch(apiUrl(`/api/admin/backups/${encodeURIComponent(name)}`), {
         headers: { Authorization: `Bearer ${getStoredToken()}` },
       });
       if (!res.ok) throw new Error("Download failed");
