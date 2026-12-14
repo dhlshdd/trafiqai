@@ -138,6 +138,7 @@
         this.rotY = -0.35;
         this.rotX = 0.28;
         this.dragging = false;
+        this.pointerId = null;
         this.lastX = 0;
         this.lastY = 0;
         this.arcs = [];
@@ -162,14 +163,14 @@
     };
 
     EdgeGlobe.prototype._resize = function () {
-        var dpr = window.devicePixelRatio || 1;
+        var dpr = Math.min(window.devicePixelRatio || 1, 2);
         var rect = this.canvas.getBoundingClientRect();
         var fallbackW = Number(this.canvas.getAttribute("width")) || 600;
         var fallbackH = Number(this.canvas.getAttribute("height")) || 500;
         this.W = rect.width > 40 ? rect.width : fallbackW;
         this.H = rect.height > 40 ? rect.height : fallbackH;
-        this.canvas.width = this.W * dpr;
-        this.canvas.height = this.H * dpr;
+        this.canvas.width = Math.round(this.W * dpr);
+        this.canvas.height = Math.round(this.H * dpr);
         this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         this.R = Math.min(this.W, this.H) * (this.opts.radiusScale || 0.44);
         this.cx = this.W / 2;
@@ -178,35 +179,96 @@
 
     EdgeGlobe.prototype._bindEvents = function () {
         var self = this;
+        this.canvas.style.touchAction = "none";
+        this.canvas.style.userSelect = "none";
+        this.canvas.style.webkitUserSelect = "none";
+
         this._onResize = function () { self._resize(); };
-        this._onDown = function (e) {
+
+        this._startDrag = function (x, y, pointerId) {
             self.dragging = true;
-            self.lastX = e.clientX;
-            self.lastY = e.clientY;
+            self.pointerId = pointerId != null ? pointerId : null;
+            self.lastX = x;
+            self.lastY = y;
         };
-        this._onUp = function () { self.dragging = false; };
+        this._moveDrag = function (x, y) {
+            if (!self.dragging) return;
+            var dx = x - self.lastX;
+            var dy = y - self.lastY;
+            self.rotY += dx * 0.0075;
+            self.rotX = Math.max(-0.85, Math.min(0.85, self.rotX + dy * 0.006));
+            self.lastX = x;
+            self.lastY = y;
+        };
+        this._endDrag = function () {
+            self.dragging = false;
+            self.pointerId = null;
+        };
+
+        this._onDown = function (e) {
+            if (e.pointerType === "mouse" && e.button !== 0) return;
+            self._startDrag(e.clientX, e.clientY, e.pointerId);
+            if (self.canvas.setPointerCapture && e.pointerId != null) {
+                try { self.canvas.setPointerCapture(e.pointerId); } catch (err) {}
+            }
+        };
         this._onMove = function (e) {
             if (!self.dragging) return;
-            var dx = e.clientX - self.lastX;
-            var dy = e.clientY - self.lastY;
-            self.rotY += dx * 0.0065;
-            self.rotX = Math.max(-0.85, Math.min(0.85, self.rotX + dy * 0.005));
-            self.lastX = e.clientX;
-            self.lastY = e.clientY;
+            if (self.pointerId != null && e.pointerId != null && e.pointerId !== self.pointerId) return;
+            self._moveDrag(e.clientX, e.clientY);
         };
+        this._onUp = function (e) {
+            if (self.canvas.releasePointerCapture && e && e.pointerId != null) {
+                try { self.canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+            }
+            self._endDrag();
+        };
+
+        /* Touch fallback for mobile browsers/WebViews where pointer events are throttled */
+        this._onTouchStart = function (e) {
+            if (!e.touches || !e.touches.length) return;
+            if (e.cancelable) e.preventDefault();
+            self._startDrag(e.touches[0].clientX, e.touches[0].clientY, null);
+        };
+        this._onTouchMove = function (e) {
+            if (!self.dragging || !e.touches || !e.touches.length) return;
+            if (e.cancelable) e.preventDefault();
+            self._moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+        };
+        this._onTouchEnd = function () {
+            self._endDrag();
+        };
+
+        var usePointer = typeof window !== "undefined" && "PointerEvent" in window;
+
         window.addEventListener("resize", this._onResize);
-        this.canvas.addEventListener("pointerdown", this._onDown);
-        window.addEventListener("pointerup", this._onUp);
-        window.addEventListener("pointermove", this._onMove);
+        window.addEventListener("blur", this._endDrag);
+        if (usePointer) {
+            this.canvas.addEventListener("pointerdown", this._onDown);
+            window.addEventListener("pointermove", this._onMove);
+            window.addEventListener("pointerup", this._onUp);
+            window.addEventListener("pointercancel", this._endDrag);
+        } else {
+            this.canvas.addEventListener("touchstart", this._onTouchStart, { passive: false });
+            this.canvas.addEventListener("touchmove", this._onTouchMove, { passive: false });
+            this.canvas.addEventListener("touchend", this._onTouchEnd);
+            this.canvas.addEventListener("touchcancel", this._onTouchEnd);
+        }
     };
 
     EdgeGlobe.prototype.destroy = function () {
         this._destroyed = true;
         cancelAnimationFrame(this.raf);
         window.removeEventListener("resize", this._onResize);
+        window.removeEventListener("blur", this._endDrag);
         this.canvas.removeEventListener("pointerdown", this._onDown);
-        window.removeEventListener("pointerup", this._onUp);
         window.removeEventListener("pointermove", this._onMove);
+        window.removeEventListener("pointerup", this._onUp);
+        window.removeEventListener("pointercancel", this._endDrag);
+        this.canvas.removeEventListener("touchstart", this._onTouchStart);
+        this.canvas.removeEventListener("touchmove", this._onTouchMove);
+        this.canvas.removeEventListener("touchend", this._onTouchEnd);
+        this.canvas.removeEventListener("touchcancel", this._onTouchEnd);
     };
 
     EdgeGlobe.prototype._spawnArc = function () {
@@ -251,23 +313,26 @@
 
     EdgeGlobe.prototype._loop = function () {
         var self = this;
-        function tick() {
+        var lastTime = performance.now();
+        function tick(now) {
             if (self._destroyed) return;
             self.raf = requestAnimationFrame(tick);
+            var dt = Math.min(3, Math.max(0.25, (now - lastTime) / 16.67));
+            lastTime = now;
             var rect = self.canvas.getBoundingClientRect();
-            if (rect.width > 40 && Math.abs(rect.width - self.W) > 6) {
+            if (rect.width > 40 && (Math.abs(rect.width - self.W) > 6 || Math.abs(rect.height - self.H) > 6)) {
                 self._resize();
             }
             if (!self.dragging) {
-                self.rotY += self.opts.condition === "THREAT" ? 0.0048 : 0.0024;
+                self.rotY += (self.opts.condition === "THREAT" ? 0.0055 : 0.003) * dt;
             }
             var targetArcs = self.opts.condition === "THREAT" ? 10 : 6;
-            if (self.arcs.length < targetArcs && Math.random() < 0.08) {
+            if (self.arcs.length < targetArcs && Math.random() < 0.08 * dt) {
                 self._spawnArc();
             }
             self._draw();
         }
-        tick();
+        self.raf = requestAnimationFrame(tick);
     };
 
     EdgeGlobe.prototype._draw = function () {

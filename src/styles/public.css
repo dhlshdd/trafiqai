@@ -172,6 +172,9 @@ html, .public-page {
     max-width: 100%;
     display: block;
     cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
 }
 .region-globe-canvas:active { cursor: grabbing; }
 

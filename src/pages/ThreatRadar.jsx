@@ -39,8 +39,8 @@ export default function ThreatRadar() {
       <div className="dashboard-grid">
         <div className="panel" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: 430 }}>
           <div className="panel-header" style={{ width: "100%" }}><div><span className="page-kicker">REGION: EARTH</span><h2>Interactive Edge Globe</h2></div></div>
-          <div style={{ width: 390, height: 360, maxWidth: "100%", position: "relative" }}>
-            <GlobeCanvas condition={cond} threatArcs={threatArcs} width={390} height={360} style={{ width: "100%", height: "100%", cursor: "grab" }} />
+          <div style={{ width: "100%", maxWidth: 390, height: 340, position: "relative" }}>
+            <GlobeCanvas condition={cond} threatArcs={threatArcs} width={390} height={340} style={{ width: "100%", height: "100%", cursor: "grab", touchAction: "none" }} />
           </div>
         </div>
         <div className="panel wide-panel">
