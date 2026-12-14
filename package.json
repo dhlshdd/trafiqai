@@ -1,0 +1,26 @@
+{
+  "name": "trafiq-ai-react",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "trafiQ Ai — Full-Stack React + Node.js/SQLite AI Network Security & DDoS Mitigation Platform",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:client": "vite",
+    "server": "node server/index.js",
+    "train": "node server/ml/train.js",
+    "test": "node --test tests/*.test.js",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.11"
+  }
+}

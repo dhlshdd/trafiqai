@@ -1,0 +1,259 @@
+{
+  "trained_at": "2026-12-13T17:58:40.657Z",
+  "training_ms": 9993,
+  "dataset_rows": 4600,
+  "train_rows": 3680,
+  "test_rows": 920,
+  "feedback_rows": 0,
+  "classes": [
+    "Normal",
+    "DDoS"
+  ],
+  "attack_classes": [
+    "Normal",
+    "HTTP_Flood",
+    "SYN_Flood",
+    "UDP_Amplification",
+    "Slowloris",
+    "Botnet_Probe"
+  ],
+  "class_distribution": {
+    "DDoS": 2476,
+    "Normal": 2124
+  },
+  "vector_distribution": {
+    "SYN_Flood": 461,
+    "Normal": 2124,
+    "UDP_Amplification": 466,
+    "HTTP_Flood": 936,
+    "Botnet_Probe": 299,
+    "Slowloris": 314
+  },
+  "features": [
+    "Flow Duration",
+    "Total Fwd Packets",
+    "Total Backward Packets",
+    "Total Length of Fwd Packets",
+    "Total Length of Bwd Packets",
+    "Fwd Packet Length Mean",
+    "Bwd Packet Length Mean",
+    "Flow Bytes/s",
+    "Flow Packets/s",
+    "Packet Length Mean",
+    "Packet Length Std",
+    "Packet Length Variance",
+    "Fwd/Bwd Packet Ratio",
+    "Fwd/Bwd Byte Ratio",
+    "Traffic Asymmetry Index",
+    "Avg Bytes Per Packet"
+  ],
+  "raw_features": [
+    "Flow Duration",
+    "Total Fwd Packets",
+    "Total Backward Packets",
+    "Total Length of Fwd Packets",
+    "Total Length of Bwd Packets",
+    "Fwd Packet Length Mean",
+    "Bwd Packet Length Mean",
+    "Flow Bytes/s",
+    "Flow Packets/s",
+    "Packet Length Mean",
+    "Packet Length Std",
+    "Packet Length Variance"
+  ],
+  "accuracy": 99.24,
+  "precision": 98.51,
+  "recall": 100,
+  "f1_score": 99.25,
+  "roc_auc": 99.62,
+  "confusion_matrix": [
+    [
+      449,
+      7
+    ],
+    [
+      0,
+      464
+    ]
+  ],
+  "roc_curve": [
+    {
+      "fpr": 0,
+      "tpr": 0
+    },
+    {
+      "fpr": 0,
+      "tpr": 0.0022
+    },
+    {
+      "fpr": 0.0022,
+      "tpr": 0.1638
+    },
+    {
+      "fpr": 0.0022,
+      "tpr": 0.3276
+    },
+    {
+      "fpr": 0.0022,
+      "tpr": 0.4914
+    },
+    {
+      "fpr": 0.0044,
+      "tpr": 0.653
+    },
+    {
+      "fpr": 0.0066,
+      "tpr": 0.8147
+    },
+    {
+      "fpr": 0.0088,
+      "tpr": 0.9763
+    },
+    {
+      "fpr": 0.1513,
+      "tpr": 1
+    },
+    {
+      "fpr": 0.318,
+      "tpr": 1
+    },
+    {
+      "fpr": 0.4846,
+      "tpr": 1
+    },
+    {
+      "fpr": 0.6513,
+      "tpr": 1
+    },
+    {
+      "fpr": 0.818,
+      "tpr": 1
+    },
+    {
+      "fpr": 0.9846,
+      "tpr": 1
+    },
+    {
+      "fpr": 1,
+      "tpr": 1
+    }
+  ],
+  "cv_folds": 3,
+  "cv_accuracy_mean": 99.18,
+  "cv_accuracy_std": 0.12,
+  "base_model_accuracy": {
+    "RF": 99.24,
+    "XGB": 99.35,
+    "KNN": 98.7,
+    "SVM": 98.91,
+    "MLP": 99.02
+  },
+  "base_model_details": {
+    "RF": {
+      "accuracy": 99.24,
+      "f1_score": 99.25,
+      "roc_auc": 99.73
+    },
+    "XGB": {
+      "accuracy": 99.35,
+      "f1_score": 99.36,
+      "roc_auc": 99.73
+    },
+    "KNN": {
+      "accuracy": 98.7,
+      "f1_score": 98.71,
+      "roc_auc": 99.48
+    },
+    "SVM": {
+      "accuracy": 98.91,
+      "f1_score": 98.93,
+      "roc_auc": 98.81
+    },
+    "MLP": {
+      "accuracy": 99.02,
+      "f1_score": 99.04,
+      "roc_auc": 99.47
+    }
+  },
+  "meta_weights": {
+    "RF": 1.70525,
+    "XGB": 1.72665,
+    "KNN": 1.2293,
+    "SVM": 1.53703,
+    "MLP": 1.6026
+  },
+  "vector_accuracy": {
+    "Normal": 98.5,
+    "UDP_Amplification": 95,
+    "HTTP_Flood": 99.4,
+    "SYN_Flood": 98.9,
+    "Botnet_Probe": 95.3,
+    "Slowloris": 100
+  },
+  "feature_importances": [
+    {
+      "feature": "Fwd/Bwd Byte Ratio",
+      "importance": 23.19
+    },
+    {
+      "feature": "Traffic Asymmetry Index",
+      "importance": 22.84
+    },
+    {
+      "feature": "Fwd/Bwd Packet Ratio",
+      "importance": 15.11
+    },
+    {
+      "feature": "Total Backward Packets",
+      "importance": 13.54
+    },
+    {
+      "feature": "Total Length of Bwd Packets",
+      "importance": 11.46
+    },
+    {
+      "feature": "Flow Packets/s",
+      "importance": 3.58
+    },
+    {
+      "feature": "Bwd Packet Length Mean",
+      "importance": 3.4
+    },
+    {
+      "feature": "Total Fwd Packets",
+      "importance": 2.85
+    },
+    {
+      "feature": "Flow Duration",
+      "importance": 1.97
+    },
+    {
+      "feature": "Total Length of Fwd Packets",
+      "importance": 0.49
+    },
+    {
+      "feature": "Flow Bytes/s",
+      "importance": 0.32
+    },
+    {
+      "feature": "Avg Bytes Per Packet",
+      "importance": 0.29
+    },
+    {
+      "feature": "Packet Length Mean",
+      "importance": 0.26
+    },
+    {
+      "feature": "Packet Length Std",
+      "importance": 0.26
+    },
+    {
+      "feature": "Packet Length Variance",
+      "importance": 0.24
+    },
+    {
+      "feature": "Fwd Packet Length Mean",
+      "importance": 0.21
+    }
+  ]
+}

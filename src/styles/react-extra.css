@@ -1,0 +1,82 @@
+/* Extra styles added for the React port (auth screens, simulator, small helpers). */
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 32px 28px;
+  border-radius: 16px;
+  background: var(--panel, #0f1626);
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.18));
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+}
+.auth-card h1 { font-size: 22px; margin: 12px 0 4px; }
+.auth-card > p { color: var(--muted, #94a3b8); font-size: 13px; margin: 0 0 18px; }
+.auth-card form { display: grid; gap: 8px; }
+.auth-card label { font-size: 12px; font-weight: 600; margin-top: 4px; }
+.auth-card input { width: 100%; }
+.auth-logo-img { height: 44px; width: auto; }
+.primary-btn {
+  margin-top: 12px;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  color: #fff;
+  background: linear-gradient(90deg, #00e5ff, #2563eb 55%, #c026d3);
+}
+.primary-btn:disabled { opacity: 0.6; cursor: wait; }
+.error-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  margin-bottom: 8px;
+}
+.auth-link { margin-top: 16px; font-size: 12px; color: var(--muted, #94a3b8); }
+.auth-link a { color: #38bdf8; }
+.auth-hint { margin-top: 10px; font-size: 11px; color: var(--muted, #94a3b8); }
+
+.lbl { display: block; font-size: 11px; margin-bottom: 5px; }
+.nav-count-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(255, 77, 109, 0.2);
+  color: #ff4d6d;
+  border: 1px solid rgba(255, 77, 109, 0.4);
+}
+.check-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.sm-btn { padding: 5px 9px !important; font-size: 10px !important; }
+button.logout-button { width: 100%; }
+
+.sim-list { display: grid; gap: 10px; }
+.sim-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.18));
+}
+.sim-row strong { min-width: 140px; font-size: 13px; }
+.sim-row select { min-width: 220px; }
+.sim-dot { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.sim-dot::before { content: "●"; margin-right: 5px; animation: simPulse 1s infinite; }
+.sim-dot.ok { color: #2ee59d; }
+.sim-dot.bad { color: #ff4d6d; }
+@keyframes simPulse { 50% { opacity: 0.3; } }
+
+@media print {
+  .sidebar, .topbar, .no-print, .global-messages { display: none !important; }
+  .main-content { margin: 0 !important; }
+}

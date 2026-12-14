@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="trafiqGrad" x1="12" y1="95" x2="108" y2="25" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00F0FF"/>
+      <stop offset="48%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#C026D3"/>
+    </linearGradient>
+    <clipPath id="trafiqCircle">
+      <circle cx="60" cy="60" r="56"/>
+    </clipPath>
+  </defs>
+  <circle cx="60" cy="60" r="56" fill="url(#trafiqGrad)"/>
+  <g clip-path="url(#trafiqCircle)">
+    <path d="M 30 122 C 66 108, 72 74, 52 46 L 67 35 L 22 20 L 29 66 L 42 56 C 53 76, 47 98, 12 114 Z" fill="#FFFFFF"/>
+  </g>
+</svg>

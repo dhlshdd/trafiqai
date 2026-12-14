@@ -1,0 +1,22 @@
+# Dependencies & build output
+node_modules
+dist
+
+# Environment files (keep .env.example)
+.env
+.env.*
+!.env.example
+
+# Runtime SQLite database, backups, JWT secret & model snapshots
+server/data/*
+server/ml/model/snapshots/*
+*.db
+*.db-wal
+*.db-shm
+
+# Logs & OS/Editor files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

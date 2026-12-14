@@ -1,0 +1,90 @@
+{
+  "Normal": {
+    "mean": {
+      "Flow Duration": 428785.72175612027,
+      "Total Fwd Packets": 26.927966101694917,
+      "Total Backward Packets": 34.53436911487759,
+      "Total Length of Fwd Packets": 8257.811313559323,
+      "Total Length of Bwd Packets": 29029.237575329567,
+      "Fwd Packet Length Mean": 304.8015254237289,
+      "Bwd Packet Length Mean": 636.9443361581926,
+      "Flow Bytes/s": 4628370.264397363,
+      "Flow Packets/s": 8275.35034369115,
+      "Packet Length Mean": 496.08843220338935,
+      "Packet Length Std": 123.19077683615816,
+      "Packet Length Variance": 19680.35092278719
+    },
+    "std": {
+      "Flow Duration": 586371.091325094,
+      "Total Fwd Packets": 21.97837469522422,
+      "Total Backward Packets": 34.11014679582151,
+      "Total Length of Fwd Packets": 8215.617030939733,
+      "Total Length of Bwd Packets": 36546.676787167846,
+      "Fwd Packet Length Mean": 153.841103416492,
+      "Bwd Packet Length Mean": 335.83073768351363,
+      "Flow Bytes/s": 47672801.699110456,
+      "Flow Packets/s": 79337.06222284472,
+      "Packet Length Mean": 226.27335174917872,
+      "Packet Length Std": 67.1147710545132,
+      "Packet Length Variance": 20217.662997182986
+    },
+    "median": {
+      "Flow Duration": 198330.08,
+      "Total Fwd Packets": 21,
+      "Total Backward Packets": 21,
+      "Total Length of Fwd Packets": 6022.06,
+      "Total Length of Bwd Packets": 12265.07,
+      "Fwd Packet Length Mean": 281.19,
+      "Bwd Packet Length Mean": 646.44,
+      "Flow Bytes/s": 107447.48,
+      "Flow Packets/s": 218.28,
+      "Packet Length Mean": 496.54,
+      "Packet Length Std": 116.22,
+      "Packet Length Variance": 13507.09
+    }
+  },
+  "DDoS": {
+    "mean": {
+      "Flow Duration": 355854.6732350564,
+      "Total Fwd Packets": 118.4951534733441,
+      "Total Backward Packets": 1.8307754442649435,
+      "Total Length of Fwd Packets": 69863.05441841678,
+      "Total Length of Bwd Packets": 205.03988691437786,
+      "Fwd Packet Length Mean": 461.5656058158323,
+      "Bwd Packet Length Mean": 67.86918820678514,
+      "Flow Bytes/s": 32184178.75059774,
+      "Flow Packets/s": 78030.760088853,
+      "Packet Length Mean": 453.88383279483054,
+      "Packet Length Std": 204.25640549273004,
+      "Packet Length Variance": 64784.655617932134
+    },
+    "std": {
+      "Flow Duration": 979670.6881619982,
+      "Total Fwd Packets": 75.57318116612356,
+      "Total Backward Packets": 2.08639090869571,
+      "Total Length of Fwd Packets": 87598.84715894399,
+      "Total Length of Bwd Packets": 1360.2135919263321,
+      "Fwd Packet Length Mean": 383.63509019119516,
+      "Bwd Packet Length Mean": 57.725692203864575,
+      "Flow Bytes/s": 82859031.8651351,
+      "Flow Packets/s": 168361.53511779086,
+      "Packet Length Mean": 381.4901959872373,
+      "Packet Length Std": 151.86832445637287,
+      "Packet Length Variance": 75683.0824129287
+    },
+    "median": {
+      "Flow Duration": 4826.55,
+      "Total Fwd Packets": 107,
+      "Total Backward Packets": 2,
+      "Total Length of Fwd Packets": 29894.53,
+      "Total Length of Bwd Packets": 110.76,
+      "Fwd Packet Length Mean": 384.3,
+      "Bwd Packet Length Mean": 62.36,
+      "Flow Bytes/s": 10027337.24,
+      "Flow Packets/s": 29732.54,
+      "Packet Length Mean": 375.74,
+      "Packet Length Std": 196.4,
+      "Packet Length Variance": 38572.96
+    }
+  }
+}
