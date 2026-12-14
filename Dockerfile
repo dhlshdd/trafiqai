@@ -6,20 +6,20 @@ WORKDIR /app
 # Copy package files
 COPY package*.json ./
 
-# Install all dependencies, including Vite
-RUN npm install
+# Install dependencies, including Vite
+RUN npm install --include=dev
 
-# Copy project source
+# Copy application source
 COPY . .
 
-# Build frontend
+# Build React application
 RUN npm run build
 
-# Production environment
+# Production configuration
 ENV NODE_ENV=production
 ENV PORT=4000
 
 EXPOSE 4000
 
-# Start backend
+# Start Node.js backend
 CMD ["npm", "start"]
