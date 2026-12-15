@@ -8,7 +8,7 @@
   .app-shell { display: block !important; width: 100% !important; min-width: 0 !important; overflow-x: clip !important; }
   .sidebar { position: fixed !important; z-index: 1000 !important; inset: 0 auto 0 0 !important; width: min(310px, 86vw) !important; max-width: 86vw !important; height: 100dvh !important; overflow-y: auto !important; transform: translateX(-110%) !important; transition: transform .25s ease !important; box-shadow: none !important; }
   .sidebar.open { transform: translateX(0) !important; box-shadow: 22px 0 60px rgba(0,0,0,.55) !important; }
-  body.sidebar-open::after { content: ""; position: fixed; inset: 0; z-index: 900; background: rgba(3,8,18,.62); backdrop-filter: blur(3px); }
+  body.sidebar-open::after { pointer-events:none; content: ""; position: fixed; inset: 0; z-index: 900; background: rgba(3,8,18,.62); backdrop-filter: blur(3px); }
   .main-content { width: 100% !important; min-width: 0 !important; margin: 0 !important; overflow: clip !important; }
   .topbar { position: sticky !important; top: 0 !important; z-index: 80 !important; display: flex !important; height: 62px !important; min-height: 62px !important; padding: 0 16px !important; gap: 12px !important; }
   .mobile-menu { display: inline-flex !important; flex: 0 0 40px !important; width: 40px !important; height: 40px !important; align-items: center !important; justify-content: center !important; border-radius: 13px !important; background: #202735 !important; border: 1px solid rgba(125,170,255,.16) !important; color: #edf4ff !important; font-size: 18px !important; }

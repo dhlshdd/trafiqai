@@ -58,7 +58,11 @@ export default function Layout() {
     const onResize = () => { if (window.innerWidth > 900) setOpen(false); };
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("resize", onResize); };
+    return () => {
+      document.body.classList.remove("sidebar-open");
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
+    };
   }, [open]);
 
   const path = location.pathname.replace(/^\/|\/$/g, "").replace(/\//g, " / ").toUpperCase() || "HOME";
@@ -97,7 +101,7 @@ export default function Layout() {
 
         <div className="sidebar-bottom">
           <div className="security-card"><div className="security-icon">☁</div><div><strong>Edge Proxied</strong><span>5-Model AI Shield</span></div></div>
-          <Link to="/" className="secondary-button" style={{ width: "100%", marginBottom: 8, fontSize: 11 }}>🌍 Public Radar</Link>
+          <Link to="/" onClick={() => setOpen(false)} className="secondary-button" style={{ width: "100%", marginBottom: 8, fontSize: 11 }}>🌍 Public Radar</Link>
           <button type="button" className="logout-button" onClick={() => { logout(); navigate("/login"); }}>
             <span>↪</span><span>Logout</span>
           </button>
