@@ -6,24 +6,51 @@ import { PageHeader, fmtDate } from "../components/ui";
 
 export default function Profile() {
   const { user, updateProfile, changePassword, flash, resetAll } = useApp();
-  const [username, setUsername] = useState(user.username || "");
-  const [email, setEmail] = useState(user.email || "");
-  const [webhookUrl, setWebhookUrl] = useState(user.webhookUrl || "");
-  const [webhookEnabled, setWebhookEnabled] = useState(!!user.webhookEnabled);
+  const [email, setEmail] = useState(user?.email || "");
+  const [webhookUrl, setWebhookUrl] = useState(user?.webhookUrl || "");
+  const [webhookEnabled, setWebhookEnabled] = useState(!!user?.webhookEnabled);
+  const [usernameModalOpen, setUsernameModalOpen] = useState(false);
+  const [newUsername, setNewUsername] = useState(user?.username || "");
+  const [savingUsername, setSavingUsername] = useState(false);
   const [pw, setPw] = useState({ currentPassword: "", newPassword: "", confirm: "" });
   const [keys, setKeys] = useState([]);
   const [keyName, setKeyName] = useState("");
   const [newRawKey, setNewRawKey] = useState("");
 
   useEffect(() => {
+    setEmail(user?.email || "");
+    setWebhookUrl(user?.webhookUrl || "");
+    setWebhookEnabled(!!user?.webhookEnabled);
+    setNewUsername(user?.username || "");
+  }, [user]);
+
+  useEffect(() => {
     api.get("/api/auth/api-keys").then((r) => setKeys(r.keys || [])).catch(() => {});
   }, []);
+
+  const saveUsername = async (e) => {
+    e.preventDefault();
+    const cleanUsername = newUsername.trim();
+    if (!/^[A-Za-z0-9_.-]{3,24}$/.test(cleanUsername)) {
+      return flash("Username must be 3–24 characters and use only letters, numbers, dots, underscores or hyphens.", "error");
+    }
+    setSavingUsername(true);
+    try {
+      await updateProfile({ username: cleanUsername });
+      setUsernameModalOpen(false);
+      flash("Username updated successfully.");
+    } catch (err) {
+      flash(err.message || "Could not update username.", "error");
+    } finally {
+      setSavingUsername(false);
+    }
+  };
 
   const saveProfile = async (e) => {
     e.preventDefault();
     try {
-      await updateProfile({ username: username.trim(), email: email.trim(), webhookUrl: webhookUrl.trim(), webhookEnabled });
-      flash("Profile & alert webhook settings updated.");
+      await updateProfile({ email: email.trim(), webhookUrl: webhookUrl.trim(), webhookEnabled });
+      flash("Alert email & webhook settings updated.");
     } catch (err) { flash(err.message, "error"); }
   };
 
@@ -50,30 +77,41 @@ export default function Profile() {
   };
 
   const revokeKey = async (id) => {
-    await api.del(`/api/auth/api-keys/${id}`);
-    setKeys((k) => k.filter((x) => x.id !== id));
-    flash("API Key revoked.");
+    try {
+      await api.del(`/api/auth/api-keys/${id}`);
+      setKeys((k) => k.filter((x) => x.id !== id));
+      flash("API Key revoked.");
+    } catch (err) { flash(err.message, "error"); }
   };
+
+  const username = user?.username || "User";
 
   return (
     <>
-      <PageHeader kicker="ACCOUNT, WEBHOOKS & API KEYS" title="Profile & Security Settings">Configure alert email, real-time webhook push notifications, password, and API keys.</PageHeader>
+      <PageHeader kicker="ACCOUNT, WEBHOOKS & API KEYS" title="Profile & Security Settings">Configure your account username, alert email, real-time webhook notifications, password, and API keys.</PageHeader>
       <div className="dashboard-grid">
         <div className="panel profile-card">
-          <div className="avatar large">{user.username[0].toUpperCase()}</div>
-          <h2>{user.username}</h2>
-          <p>{user.email || "No alert email configured yet"}</p>
+          <div className="avatar large">{username[0].toUpperCase()}</div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 9, marginTop: 12 }}>
+            <h2 style={{ margin: 0 }}>{username}</h2>
+            <button
+              type="button"
+              className="secondary-button sm-btn"
+              aria-label="Edit username"
+              title="Edit username"
+              onClick={() => { setNewUsername(username); setUsernameModalOpen(true); }}
+              style={{ minWidth: 34, padding: "6px 9px", lineHeight: 1 }}
+            >✎</button>
+          </div>
+          <p>{user?.email || "No notification email configured yet"}</p>
           <div className="profile-meta"><span>Role</span><strong>{isAdmin(user) ? "Administrator" : "User"}</strong></div>
-          <div className="profile-meta"><span>Joined</span><strong>{fmtDate(user.dateJoined)}</strong></div>
-          <div className="profile-meta"><span>Webhook</span><strong>{user.webhookEnabled ? "Enabled" : "Disabled"}</strong></div>
+          <div className="profile-meta"><span>Joined</span><strong>{fmtDate(user?.dateJoined)}</strong></div>
+          <div className="profile-meta"><span>Webhook</span><strong>{user?.webhookEnabled ? "Enabled" : "Disabled"}</strong></div>
         </div>
 
         <div className="panel">
           <div className="panel-header"><div><span className="page-kicker">INSTANT THREAT NOTIFICATIONS</span><h2>Alert Email &amp; Webhook</h2></div></div>
           <form onSubmit={saveProfile} style={{ display: "grid", gap: 12 }}>
-            <div><label className="lbl">Username</label>
-              <input type="text" required minLength={3} maxLength={24} pattern="[A-Za-z0-9_.-]+" title="Use 3–24 letters, numbers, dots, underscores or hyphens." style={{ width: "100%" }} value={username} onChange={(e) => setUsername(e.target.value)} />
-              <small className="field-hint">3–24 characters: letters, numbers, dots, underscores or hyphens.</small></div>
             <div><label className="lbl">Notification Email</label>
               <input type="email" required style={{ width: "100%" }} placeholder="yourname@gmail.com" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
             <div><label className="lbl">Webhook Push URL (Slack / Discord / JSON Endpoint)</label>
@@ -99,6 +137,32 @@ export default function Profile() {
           )}
         </div>
       </div>
+
+      {usernameModalOpen && (
+        <div
+          role="presentation"
+          onClick={(e) => { if (e.target === e.currentTarget && !savingUsername) setUsernameModalOpen(false); }}
+          style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(3, 5, 14, .76)", backdropFilter: "blur(8px)", display: "grid", placeItems: "center", padding: 20 }}
+        >
+          <section role="dialog" aria-modal="true" aria-labelledby="edit-username-title" className="panel" style={{ width: "min(100%, 440px)", boxShadow: "0 24px 80px rgba(0,0,0,.45)" }}>
+            <div className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div><span className="page-kicker">ACCOUNT SETTINGS</span><h2 id="edit-username-title">Edit Username</h2></div>
+              <button type="button" className="secondary-button sm-btn" aria-label="Close" disabled={savingUsername} onClick={() => setUsernameModalOpen(false)}>✕</button>
+            </div>
+            <form onSubmit={saveUsername} style={{ display: "grid", gap: 14 }}>
+              <div>
+                <label className="lbl" htmlFor="profile-username">Username</label>
+                <input id="profile-username" autoFocus type="text" required minLength={3} maxLength={24} pattern="[A-Za-z0-9_.-]+" title="Use 3–24 letters, numbers, dots, underscores or hyphens." style={{ width: "100%" }} value={newUsername} onChange={(e) => setNewUsername(e.target.value)} />
+                <small className="field-hint">3–24 characters: letters, numbers, dots, underscores or hyphens.</small>
+              </div>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+                <button type="button" className="secondary-button" disabled={savingUsername} onClick={() => setUsernameModalOpen(false)}>Cancel</button>
+                <button type="submit" className="primary-button" disabled={savingUsername}>{savingUsername ? "Saving…" : "Save Username"}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
 
       <div className="panel" style={{ marginTop: 16 }}>
         <div className="panel-header"><div><span className="page-kicker">PROGRAMMATIC ACCESS</span><h2>Personal API Keys (X-API-Key)</h2></div></div>
