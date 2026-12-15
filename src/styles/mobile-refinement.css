@@ -1,0 +1,68 @@
+
+/* trafiQ mobile refinement — compact, readable, touch-friendly */
+@media (max-width: 640px) {
+  html, body, #root { width: 100%; min-width: 0; overflow-x: hidden; }
+  .app-shell, .main-content { width: 100%; min-width: 0; overflow-x: clip; }
+  .main-content { padding-top: 0; }
+  .topbar { height: 58px !important; min-height: 58px !important; padding: 0 14px !important; gap: 10px !important; }
+  .mobile-menu { width: 42px !important; height: 42px !important; min-width: 42px !important; border-radius: 14px !important; display: inline-flex !important; align-items: center; justify-content: center; background: #20232b !important; border: 1px solid rgba(255,255,255,.07) !important; color: #eef3ff !important; font-size: 19px !important; }
+  .topbar-title { min-width: 0; flex: 1; }
+  .topbar-zone-bar .cf-cloud-pill, .topbar-zone-bar .topbar-path { display: none !important; }
+  .topbar-right { margin-left: auto; gap: 8px !important; }
+  .theme-toggle-btn { min-height: 38px !important; padding: 0 12px !important; font-size: 11px !important; white-space: nowrap; }
+  .topbar-right .avatar { width: 38px !important; height: 38px !important; }
+  .content-area { padding: 22px 16px 34px !important; width: 100%; max-width: 100%; box-sizing: border-box; }
+  .page-header { display: flex !important; flex-direction: column !important; align-items: flex-start !important; gap: 9px !important; margin: 0 0 20px !important; }
+  .page-header h1 { max-width: 100%; font-size: clamp(25px, 7vw, 31px) !important; line-height: 1.08 !important; letter-spacing: -1.15px !important; overflow-wrap: anywhere; }
+  .page-header p { max-width: 100% !important; margin: 0 !important; font-size: 13px !important; line-height: 1.55 !important; color: #9299a8 !important; }
+  .page-header > :last-child { max-width: 100%; }
+  .page-header .status-badge, .page-header .system-status { align-self: flex-start; }
+  .stats-grid { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; margin: 16px 0 !important; }
+  .stat-card { min-width: 0 !important; min-height: 124px !important; height: auto !important; padding: 15px 14px 13px !important; border-radius: 20px !important; }
+  .stat-card .stat-label { display: block; max-width: calc(100% - 15px); font-size: 9px !important; line-height: 1.35 !important; letter-spacing: 1px !important; white-space: normal !important; }
+  .stat-card .stat-label::after { width: 7px !important; height: 7px !important; }
+  .stat-card > strong { display: block; margin-top: 12px !important; font-size: clamp(26px, 8vw, 34px) !important; line-height: 1 !important; letter-spacing: -1.2px !important; overflow-wrap: anywhere; }
+  .stat-card .stat-meta { padding-top: 9px !important; margin-top: 0 !important; font-size: 10px !important; line-height: 1.35 !important; white-space: normal !important; }
+  .dashboard-grid { display: grid !important; grid-template-columns: minmax(0,1fr) !important; gap: 12px !important; }
+  .panel { padding: 17px !important; margin-bottom: 12px !important; border-radius: 20px !important; min-width: 0; }
+  .panel-header { gap: 10px !important; align-items: flex-start !important; }
+  .panel-header h2, .panel-header h3, .panel h2, .panel h3 { font-size: 17px !important; line-height: 1.2 !important; }
+  .panel-header p { font-size: 11px !important; line-height: 1.45 !important; }
+  .website-grid { grid-template-columns: minmax(0,1fr) !important; gap: 11px !important; }
+  .website-card { padding: 17px !important; border-radius: 19px !important; min-width: 0; }
+  .form-panel { padding: 17px !important; border-radius: 20px !important; }
+  .form-grid { grid-template-columns: minmax(0,1fr) !important; gap: 12px !important; }
+  input, select, textarea, .form-input { width: 100%; max-width: 100%; box-sizing: border-box; min-height: 46px !important; font-size: 14px !important; }
+  .filter-bar, .filter-tabs, .cf-tabs { gap: 7px !important; max-width: 100%; }
+  .filter-bar input { flex: 1 1 100% !important; min-width: 0 !important; }
+  .filter-bar select { flex: 1 1 calc(50% - 7px) !important; min-width: 0 !important; }
+  .filter-tabs { overflow-x: auto; flex-wrap: nowrap !important; padding-bottom: 4px; }
+  .filter-tabs button, .cf-tab { flex: 0 0 auto; min-height: 38px; }
+  .table-wrap, .table-wrapper { width: 100% !important; max-width: 100% !important; overflow-x: auto !important; -webkit-overflow-scrolling: touch; border-radius: 15px !important; }
+  .table-wrap table, .table-wrapper table { min-width: 600px !important; }
+  .table-wrap th, .table-wrap td { padding: 11px 12px !important; }
+  .live-canvas-wrap { width: 100%; max-width: 100%; overflow: hidden !important; }
+  .live-canvas-wrap canvas { max-width: 100%; }
+  .monitor-selector { flex-direction: column !important; align-items: stretch !important; gap: 9px !important; }
+  .monitor-selector select { width: 100% !important; }
+  .form-actions { display: flex; flex-wrap: wrap; gap: 9px !important; }
+  .form-actions > * { flex: 1 1 100%; }
+  .primary-button, .button, .primary-btn, .secondary-button { min-height: 43px; justify-content: center; }
+  .empty-state { padding: 28px 16px !important; }
+  .sidebar { width: min(300px, 86vw) !important; max-width: 86vw; }
+  .sidebar.open { box-shadow: 18px 0 55px rgba(0,0,0,.45) !important; }
+  .global-messages { padding: 10px 16px 0 !important; }
+  .auth-page { padding: 18px !important; }
+  .auth-card { width: 100% !important; max-width: 440px !important; padding: 22px !important; }
+}
+@media (max-width: 390px) {
+  .content-area { padding-left: 13px !important; padding-right: 13px !important; }
+  .topbar { padding-left: 11px !important; padding-right: 11px !important; }
+  .theme-toggle-btn { padding: 0 9px !important; font-size: 10px !important; }
+  .stats-grid { gap: 8px !important; }
+  .stat-card { min-height: 116px !important; padding: 13px 11px !important; border-radius: 17px !important; }
+  .stat-card .stat-label { font-size: 8px !important; letter-spacing: .8px !important; }
+  .stat-card > strong { font-size: 27px !important; }
+  .stat-card .stat-meta { font-size: 9px !important; }
+  .page-header h1 { font-size: 25px !important; }
+}
