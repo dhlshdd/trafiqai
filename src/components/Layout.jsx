@@ -29,14 +29,16 @@ function NavItem({ to, icon, label, live, badge, onClick }) {
 }
 
 export function useTheme() {
-  const [light, setLight] = useState(() => document.documentElement.getAttribute("data-theme") === "light");
-  const toggle = () => {
-    const next = !light;
-    if (next) document.documentElement.setAttribute("data-theme", "light");
+  const [light, setLight] = useState(() => {
+    try { return localStorage.getItem("cs_theme") === "light"; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    if (light) document.documentElement.setAttribute("data-theme", "light");
     else document.documentElement.removeAttribute("data-theme");
-    try { localStorage.setItem("cs_theme", next ? "light" : "dark"); } catch (e) { /* ignore */ }
-    setLight(next);
-  };
+    try { localStorage.setItem("cs_theme", light ? "light" : "dark"); } catch { /* ignore */ }
+  }, [light]);
+  const toggle = () => setLight((value) => !value);
   return [light, toggle];
 }
 

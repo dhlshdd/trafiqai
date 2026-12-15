@@ -1,4 +1,5 @@
 const TOKEN_KEY = "trafiq_jwt_v2";
+const USER_KEY = "trafiq_user_v1";
 export const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
 
 export function apiUrl(path) {
@@ -14,6 +15,25 @@ export function setStoredToken(token) {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
   } catch { /* ignore */ }
+}
+
+export function getStoredUser() {
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+export function setStoredUser(user) {
+  try {
+    if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+    else localStorage.removeItem(USER_KEY);
+  } catch { /* ignore */ }
+}
+
+export function clearStoredSession() {
+  setStoredToken("");
+  setStoredUser(null);
 }
 
 async function request(method, path, body) {

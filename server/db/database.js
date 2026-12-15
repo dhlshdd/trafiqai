@@ -249,6 +249,15 @@ function runMigrations(db) {
         if (!bCols.includes("cfRuleId")) db.exec("ALTER TABLE blocked_ips ADD COLUMN cfRuleId TEXT DEFAULT '';");
       },
     },
+    {
+      version: 4,
+      name: "google_identity_link",
+      up: () => {
+        const cols = db.prepare("PRAGMA table_info(users)").all().map((c) => c.name);
+        if (!cols.includes("googleSub")) db.exec("ALTER TABLE users ADD COLUMN googleSub TEXT");
+        db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(googleSub) WHERE googleSub IS NOT NULL");
+      },
+    },
   ];
 
   for (const m of migrations) {

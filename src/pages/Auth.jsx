@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../store/AppContext";
 import { isAdmin } from "../store/engine";
@@ -14,6 +14,52 @@ function AuthShell({ title, subtitle, children }) {
       </div>
     </div>
   );
+}
+
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
+
+function GoogleSignIn({ onSuccess, onError }) {
+  const buttonRef = useRef(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID) return undefined;
+    let cancelled = false;
+    const render = () => {
+      if (cancelled || !window.google?.accounts?.id || !buttonRef.current) return;
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: async (response) => {
+          if (!response?.credential) return onError("Google did not return a sign-in credential.");
+          try { await onSuccess(response.credential); }
+          catch (err) { onError(err?.message || "Google sign-in failed."); }
+        },
+        auto_select: false,
+        itp_support: true,
+      });
+      buttonRef.current.innerHTML = "";
+      window.google.accounts.id.renderButton(buttonRef.current, {
+        type: "standard", theme: "filled_black", size: "large", shape: "pill",
+        text: "continue_with", width: Math.max(240, Math.min(360, buttonRef.current.clientWidth || 320)),
+      });
+      setReady(true);
+    };
+    if (window.google?.accounts?.id) render();
+    else {
+      let script = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+      if (!script) {
+        script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        document.head.appendChild(script);
+      }
+      script.addEventListener("load", render);
+      return () => { cancelled = true; script.removeEventListener("load", render); };
+    }
+    return () => { cancelled = true; };
+  }, [onSuccess, onError]);
+  if (!GOOGLE_CLIENT_ID) return null;
+  return <div className="google-signin-wrap"><div ref={buttonRef} aria-label="Continue with Google" />{!ready && <span className="google-signin-hint">Loading Google sign-in…</span>}</div>;
 }
 
 function InitialSetup() {
@@ -58,12 +104,17 @@ function InitialSetup() {
 }
 
 export function Login() {
-  const { user, needsSetup, authReady, login } = useApp();
+  const { user, needsSetup, authReady, login, loginWithGoogle } = useApp();
   const nav = useNavigate();
   const loc = useLocation();
   const [form, setForm] = useState({ username: "", password: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const googleSuccess = useCallback(async (credential) => {
+    const u = await loginWithGoogle(credential);
+    nav(loc.state?.from || (isAdmin(u) ? "/admin-dashboard" : "/dashboard"), { replace: true });
+  }, [loginWithGoogle, nav, loc.state]);
+  const googleError = useCallback((message) => setError(message), []);
 
   if (user) return <Navigate to={isAdmin(user) ? "/admin-dashboard" : "/dashboard"} replace />;
   if (authReady && needsSetup) return <InitialSetup />;
@@ -88,13 +139,14 @@ export function Login() {
         <input className="form-input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
         <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Signing in…" : "Sign In"}</button>
       </form>
+      <GoogleSignIn onSuccess={googleSuccess} onError={googleError} />
       <div className="auth-link">Need a monitoring account? <Link to="/register">Register</Link></div>
     </AuthShell>
   );
 }
 
 export function Register() {
-  const { user, needsSetup, authReady, register } = useApp();
+  const { user, needsSetup, authReady, register, loginWithGoogle } = useApp();
   const nav = useNavigate();
   const [form, setForm] = useState({ username: "", email: "", password1: "", password2: "" });
   const [error, setError] = useState("");
@@ -104,6 +156,11 @@ export function Register() {
   if (authReady && needsSetup) return <InitialSetup />;
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const googleSuccess = useCallback(async (credential) => {
+    const u = await loginWithGoogle(credential);
+    nav(isAdmin(u) ? "/admin-dashboard" : "/dashboard", { replace: true });
+  }, [loginWithGoogle, nav]);
+  const googleError = useCallback((message) => setError(message), []);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -129,6 +186,7 @@ export function Register() {
         {error && <div className="error-box">{error}</div>}
         <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Creating Account…" : "Create Account"}</button>
       </form>
+      <GoogleSignIn onSuccess={googleSuccess} onError={googleError} />
       <div className="auth-link">Already registered? <Link to="/login">Sign in</Link></div>
     </AuthShell>
   );

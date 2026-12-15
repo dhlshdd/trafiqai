@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { api, connectSseStream, getStoredToken, setStoredToken } from "../api/client";
+import { api, clearStoredSession, connectSseStream, getStoredToken, getStoredUser, setStoredToken, setStoredUser } from "../api/client";
 import { emptyDb } from "./db";
 import { MODEL_METRICS } from "../ml/predict";
 
@@ -7,7 +7,7 @@ const AppContext = createContext(null);
 
 export function AppProvider({ children }) {
   const [db, setDb] = useState(() => emptyDb());
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(() => getStoredUser());
   const [needsSetup, setNeedsSetup] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [backendInfo, setBackendInfo] = useState({ ok: false, backend: "Connecting...", accuracy: MODEL_METRICS.accuracy });
@@ -83,14 +83,24 @@ export function AppProvider({ children }) {
       const token = getStoredToken();
       if (token) {
         try {
-          const { user: me } = await api.get("/api/auth/me");
+          const session = await api.get("/api/auth/me");
           if (active) {
-            setUser(me);
-            await refreshAll(me);
+            if (session.token) setStoredToken(session.token);
+            setStoredUser(session.user);
+            setUser(session.user);
+            await refreshAll(session.user);
           }
-        } catch {
-          setStoredToken("");
+        } catch (err) {
+          // A transient Render cold start/network failure is NOT a logout.
+          // Only a confirmed invalid/expired token clears the saved session.
+          if (active && err?.status === 401) {
+            clearStoredSession();
+            setUser(null);
+          }
         }
+      } else {
+        setStoredUser(null);
+        if (active) setUser(null);
       }
       if (active) setAuthReady(true);
     })();
@@ -130,10 +140,34 @@ export function AppProvider({ children }) {
     return () => clearInterval(timer);
   }, [refreshAll, refreshPublic]);
 
+  // Refresh the long-lived session periodically while the app remains open.
+  useEffect(() => {
+    if (!user) return undefined;
+    const refreshSession = async () => {
+      try {
+        const session = await api.get("/api/auth/me");
+        if (session.token) setStoredToken(session.token);
+        if (session.user) {
+          setStoredUser(session.user);
+          setUser(session.user);
+        }
+      } catch (err) {
+        if (err?.status === 401) {
+          clearStoredSession();
+          setUser(null);
+          setDb(emptyDb());
+        }
+      }
+    };
+    const timer = setInterval(refreshSession, 12 * 60 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [user?.id]);
+
   // ---------- AUTH ----------
   const setupAdmin = useCallback(async ({ username, email, password }) => {
     const { token, user: u } = await api.post("/api/auth/setup", { username, email, password });
     setStoredToken(token);
+    setStoredUser(u);
     setNeedsSetup(false);
     setUser(u);
     await refreshAll(u);
@@ -144,6 +178,7 @@ export function AppProvider({ children }) {
     try {
       const { token, user: u } = await api.post("/api/auth/login", { username, password });
       setStoredToken(token);
+      setStoredUser(u);
       setUser(u);
       await refreshAll(u);
       return u;
@@ -155,19 +190,30 @@ export function AppProvider({ children }) {
   const register = useCallback(async ({ username, email, password }) => {
     const { token, user: u } = await api.post("/api/auth/register", { username, email, password });
     setStoredToken(token);
+    setStoredUser(u);
+    setUser(u);
+    await refreshAll(u);
+    return u;
+  }, [refreshAll]);
+
+  const loginWithGoogle = useCallback(async (credential) => {
+    const { token, user: u } = await api.post("/api/auth/google", { credential });
+    setStoredToken(token);
+    setStoredUser(u);
     setUser(u);
     await refreshAll(u);
     return u;
   }, [refreshAll]);
 
   const logout = useCallback(() => {
-    setStoredToken("");
+    clearStoredSession();
     setUser(null);
     setDb(emptyDb());
   }, []);
 
   const updateProfile = useCallback(async (patch) => {
     const { user: u } = await api.put("/api/auth/profile", patch);
+    setStoredUser(u);
     setUser(u);
     return u;
   }, []);
@@ -299,14 +345,14 @@ export function AppProvider({ children }) {
 
   const value = useMemo(() => ({
     db, user, needsSetup, authReady, backendInfo, mlMetrics, publicOverview, tick, messages, flash,
-    refreshAll, setupAdmin, login, register, logout, updateProfile, changePassword,
+    refreshAll, setupAdmin, login, register, loginWithGoogle, logout, updateProfile, changePassword,
     addWebsite, updateWebsite, deleteWebsite, verifyWebsite, probeWebsite, testAlert,
     addRule, toggleRule, deleteRule, blockIp, toggleBlockIp, deleteBlockIp,
     recordFlow, submitLogFeedback, incidentAction, retrainModel,
     adminToggleUser, adminDeleteUser, adminAssignWebsite, resetAll,
   }), [
     db, user, needsSetup, authReady, backendInfo, mlMetrics, publicOverview, tick, messages, flash,
-    refreshAll, setupAdmin, login, register, logout, updateProfile, changePassword,
+    refreshAll, setupAdmin, login, register, loginWithGoogle, logout, updateProfile, changePassword,
     addWebsite, updateWebsite, deleteWebsite, verifyWebsite, probeWebsite, testAlert,
     addRule, toggleRule, deleteRule, blockIp, toggleBlockIp, deleteBlockIp,
     recordFlow, submitLogFeedback, incidentAction, retrainModel,

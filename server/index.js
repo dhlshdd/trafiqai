@@ -1,4 +1,5 @@
 import http from "node:http";
+import { OAuth2Client } from "google-auth-library";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +25,8 @@ const DIST_DIR = path.resolve(__dirname, "../dist");
 const PORT = Number(process.env.PORT || 4000);
 const FORCE_HTTPS = process.env.FORCE_HTTPS === "true";
 const MIN = 60 * 1000;
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
+const googleOAuthClient = GOOGLE_CLIENT_ID ? new OAuth2Client(GOOGLE_CLIENT_ID) : null;
 const ALLOWED_ORIGINS = (process.env.TRAFIQ_ALLOWED_ORIGINS || "")
   .split(",")
   .map((s) => s.trim())
@@ -459,10 +462,62 @@ async function handleApi(req, res, urlObj) {
     return json(req, res, 201, { token: signToken(u), user: sanitizeUser(u) });
   }
 
+  if (method === "POST" && pathname === "/api/auth/google") {
+    if (!googleOAuthClient) return json(req, res, 503, { error: "Google sign-in is not configured on the backend yet." });
+    const clientIp = extractClientIp(req);
+    if (!checkAuthRateLimit(clientIp)) {
+      return json(req, res, 429, { error: "Too many sign-in attempts. Please wait and try again." }, { retryAfterSec: 300 });
+    }
+    const body = await readBody(req);
+    const credential = String(body.credential || "");
+    if (!credential || credential.length > 12000) return json(req, res, 400, { error: "A valid Google credential is required." });
+    let payload;
+    try {
+      const ticket = await googleOAuthClient.verifyIdToken({ idToken: credential, audience: GOOGLE_CLIENT_ID });
+      payload = ticket.getPayload();
+    } catch {
+      return json(req, res, 401, { error: "Google sign-in could not be verified. Please try again." });
+    }
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      return json(req, res, 401, { error: "Google must provide a verified email address." });
+    }
+
+    const googleSub = String(payload.sub);
+    const email = String(payload.email).trim().toLowerCase();
+    let u = db.prepare("SELECT * FROM users WHERE googleSub = ?").get(googleSub);
+    if (!u) {
+      // Link only by Google's verified email; existing administrator roles remain unchanged.
+      u = db.prepare("SELECT * FROM users WHERE lower(email) = ? ORDER BY isStaff DESC, id ASC LIMIT 1").get(email);
+      if (u) {
+        if (u.googleSub && u.googleSub !== googleSub) {
+          return json(req, res, 409, { error: "This email is already linked to a different Google account." });
+        }
+        db.prepare("UPDATE users SET googleSub = ? WHERE id = ?").run(googleSub, u.id);
+        u = db.prepare("SELECT * FROM users WHERE id = ?").get(u.id);
+      } else {
+        const base = String(payload.name || email.split("@")[0] || "google-user")
+          .normalize("NFKD").replace(/[^a-zA-Z0-9_.@+-]/g, "").slice(0, 120) || "google-user";
+        let username = base;
+        while (db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").get(username)) {
+          username = `${base.slice(0, 140)}_${randomHex(3)}`;
+        }
+        const info = db.prepare(`
+          INSERT INTO users (username, email, passwordHash, isStaff, isActive, dateJoined, googleSub)
+          VALUES (?, ?, ?, 0, 1, ?, ?)
+        `).run(username, email, hashPassword(randomHex(32)), new Date().toISOString(), googleSub);
+        u = db.prepare("SELECT * FROM users WHERE id = ?").get(info.lastInsertRowid);
+        writeAudit(u.id, "GOOGLE_REGISTER", u.username, clientIp);
+      }
+    }
+    if (!u || !u.isActive) return json(req, res, 403, { error: "This trafiQ account is disabled. Contact an administrator." });
+    writeAudit(u.id, "GOOGLE_LOGIN", u.username, clientIp);
+    return json(req, res, 200, { token: signToken(u), user: sanitizeUser(u) });
+  }
+
   if (method === "GET" && pathname === "/api/auth/me") {
     const user = requireAuth(req, res, urlObj);
     if (!user) return;
-    return json(req, res, 200, { user: sanitizeUser(user) });
+    return json(req, res, 200, { user: sanitizeUser(user), token: signToken(user) });
   }
 
   if (method === "PUT" && pathname === "/api/auth/profile") {

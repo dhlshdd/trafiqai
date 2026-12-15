@@ -24,7 +24,7 @@ function resolveJwtSecret() {
 }
 
 const JWT_SECRET = resolveJwtSecret();
-const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days; renewed by /api/auth/me
 
 // Generic sliding-window rate limiter buckets (auto-pruned)
 const rateBuckets = new Map();

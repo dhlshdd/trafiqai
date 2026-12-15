@@ -11,8 +11,14 @@ services:
         value: 4000
       - key: FORCE_HTTPS
         value: "true"
+      - key: TRAFIQ_DATA_DIR
+        value: /app/server/data
+      - key: TRAFIQ_ALLOWED_ORIGINS
+        value: https://trafiqai-five.vercel.app,http://localhost:5173
       - key: TRAFIQ_JWT_SECRET
         generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
     disk:
       name: trafiq-sqlite-data
       mountPath: /app/server/data
