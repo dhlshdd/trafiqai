@@ -10,6 +10,7 @@ import "./styles/react-extra.css";
 import "./styles/blue-cloud-redesign.css";
 import "./styles/blue-cloud-refined.css";
 import "./styles/mobile-refinement.css";
+import "./styles/premium-visual-theme.css";
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

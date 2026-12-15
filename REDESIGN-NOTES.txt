@@ -1,0 +1,21 @@
+trafiQ AI — Premium Violet Visual Refresh
+
+This update changes the global visual layer only. Existing React pages, routing, API calls,
+backend services, database logic, and security/AI functionality are preserved.
+
+What changed:
+- Added src/styles/premium-visual-theme.css
+- Imported it last in src/main.jsx so the refreshed design applies across all routes.
+- Updated the visual language to midnight black, violet/indigo gradients, electric blue,
+  cyan telemetry accents, higher-contrast typography, and cleaner responsive card layouts.
+- Refined mobile spacing, stat grids, page headers, navigation, tables, and dashboard panels.
+
+Run locally from this folder:
+  npm install
+  npm run dev
+
+Build check:
+  npm run build
+
+The uploaded dependency folder was incomplete for this Linux environment, so the build was
+not verified here. Install dependencies on your Windows machine before running the build.
