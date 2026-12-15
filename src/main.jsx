@@ -7,6 +7,8 @@ import "./styles/style.css";
 import "./styles/cloudflare-theme.css";
 import "./styles/public.css";
 import "./styles/react-extra.css";
+import "./styles/blue-cloud-redesign.css";
+import "./styles/blue-cloud-refined.css";
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

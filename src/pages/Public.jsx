@@ -42,16 +42,31 @@ export default function Public() {
       <main>
         <section className="public-hero" id="home">
           <div className="hero-copy">
-            <span className="eyebrow">GLOBAL EDGE DDoS DEFENSE &amp; ML INTELLIGENCE</span>
-            <h1>Connect, protect, and<br /><span>defend every zone</span><br />in real time.</h1>
-            <p>Edge monitoring powered by a 5-Model Stacking Ensemble AI (Random Forest, Gradient Boosted XGB, KNN, RBF-SVM &amp; MLP Neural Network).
-              Monitor live traffic waveforms, deploy CIDR WAF rules, triage automated incidents, and neutralize DDoS floods automatically.</p>
+            <span className="hero-version"><i /> AI-POWERED EDGE SECURITY · LIVE</span>
+            <h1>Your websites,<br /><span>under control.</span><br /><em>One intelligent shield.</em></h1>
+            <p>See every request. Detect abnormal traffic. Stop DDoS attacks before they disrupt your service — from one clear security workspace.</p>
             <div className="hero-actions">
-              {user ? <Link to="/live-monitor" className="public-register large">Launch Live Monitor</Link>
-                : <Link to="/register" className="public-register large">Protect Your Website</Link>}
-              <a href="#live" className="public-secondary">Inspect Live Signals ↓</a>
-              <ConditionPill condition={cond} />
+              {user ? <Link to="/live-monitor" className="public-register large">Open security console <b>↗</b></Link>
+                : <Link to="/register" className="public-register large">Protect your website <b>↗</b></Link>}
+              <a href="#live" className="public-secondary">Explore live network <span>↓</span></a>
             </div>
+            <div className="hero-footnote"><span className="hero-live-dot" /> 5-model AI detection <i /> Real-time traffic monitoring <i /> Automated mitigation</div>
+          </div>
+          <div className="hero-visual" aria-label="trafiQ security dashboard preview">
+            <div className="hero-orbit hero-orbit-one" /><div className="hero-orbit hero-orbit-two" />
+            <div className="preview-window">
+              <div className="preview-top"><span className="preview-brand"><b>t.</b> trafiQ <small>SECURITY</small></span><span className="preview-live"><i /> SYSTEM LIVE</span><span className="preview-avatar">TQ</span></div>
+              <div className="preview-heading"><div><small>OVERVIEW / EDGE NETWORK</small><strong>Good morning, operator.</strong></div><span className="preview-period">Last 24 hours⌄</span></div>
+              <div className="preview-kpis">
+                <div><small>REQUESTS INSPECTED</small><strong>2.48M</strong><em>↗ 12.8%</em></div>
+                <div><small>THREATS MITIGATED</small><strong>1,284</strong><em className="preview-blue">Protected</em></div>
+                <div><small>ACTIVE ZONES</small><strong>08</strong><em>All operational</em></div>
+              </div>
+              <div className="preview-chart-head"><span>Traffic overview</span><small><i /> LIVE TRAFFIC</small></div>
+              <div className="preview-chart"><div className="chart-y"><span>60k</span><span>40k</span><span>20k</span><span>0</span></div><svg viewBox="0 0 520 130" preserveAspectRatio="none" role="img" aria-label="Illustrative traffic chart"><defs><linearGradient id="heroChartFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#3b82f6" stopOpacity=".28"/><stop offset="1" stopColor="#3b82f6" stopOpacity="0"/></linearGradient></defs><path d="M0 100 C25 92 35 94 55 76 S92 86 115 68 S148 78 170 58 S204 76 225 62 S255 44 278 58 S310 72 330 42 S365 54 385 35 S420 53 442 28 S480 43 520 12 L520 130 L0 130Z" fill="url(#heroChartFill)"/><path d="M0 100 C25 92 35 94 55 76 S92 86 115 68 S148 78 170 58 S204 76 225 62 S255 44 278 58 S310 72 330 42 S365 54 385 35 S420 53 442 28 S480 43 520 12" fill="none" stroke="#60a5fa" strokeWidth="2.5" vectorEffect="non-scaling-stroke"/></svg></div>
+              <div className="preview-bottom"><span><i className="preview-status-dot" /> Edge network healthy</span><span>Updated just now</span></div>
+            </div>
+            <div className="preview-float"><span className="float-icon">✦</span><div><small>AI THREAT DETECTION</small><strong>Threat blocked</strong><span>Suspicious traffic neutralized</span></div><b>✓</b></div>
           </div>
         </section>
 
