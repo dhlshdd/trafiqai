@@ -116,6 +116,7 @@ export function Login() {
   }, [loginWithGoogle, nav, loc.state]);
   const googleError = useCallback((message) => setError(message), []);
 
+
   if (user) return <Navigate to={isAdmin(user) ? "/admin-dashboard" : "/dashboard"} replace />;
   if (authReady && needsSetup) return <InitialSetup />;
 
@@ -161,6 +162,7 @@ export function Register() {
     nav(isAdmin(u) ? "/admin-dashboard" : "/dashboard", { replace: true });
   }, [loginWithGoogle, nav]);
   const googleError = useCallback((message) => setError(message), []);
+
 
   const submit = async (e) => {
     e.preventDefault();

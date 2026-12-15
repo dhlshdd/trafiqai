@@ -196,14 +196,7 @@ export function AppProvider({ children }) {
     return u;
   }, [refreshAll]);
 
-  const loginWithGoogle = useCallback(async (credential) => {
-    const { token, user: u } = await api.post("/api/auth/google", { credential });
-    setStoredToken(token);
-    setStoredUser(u);
-    setUser(u);
-    await refreshAll(u);
-    return u;
-  }, [refreshAll]);
+
 
   const logout = useCallback(() => {
     clearStoredSession();
@@ -345,14 +338,14 @@ export function AppProvider({ children }) {
 
   const value = useMemo(() => ({
     db, user, needsSetup, authReady, backendInfo, mlMetrics, publicOverview, tick, messages, flash,
-    refreshAll, setupAdmin, login, register, loginWithGoogle, logout, updateProfile, changePassword,
+    refreshAll, setupAdmin, login, register, logout, updateProfile, changePassword,
     addWebsite, updateWebsite, deleteWebsite, verifyWebsite, probeWebsite, testAlert,
     addRule, toggleRule, deleteRule, blockIp, toggleBlockIp, deleteBlockIp,
     recordFlow, submitLogFeedback, incidentAction, retrainModel,
     adminToggleUser, adminDeleteUser, adminAssignWebsite, resetAll,
   }), [
     db, user, needsSetup, authReady, backendInfo, mlMetrics, publicOverview, tick, messages, flash,
-    refreshAll, setupAdmin, login, register, loginWithGoogle, logout, updateProfile, changePassword,
+    refreshAll, setupAdmin, login, register, logout, updateProfile, changePassword,
     addWebsite, updateWebsite, deleteWebsite, verifyWebsite, probeWebsite, testAlert,
     addRule, toggleRule, deleteRule, blockIp, toggleBlockIp, deleteBlockIp,
     recordFlow, submitLogFeedback, incidentAction, retrainModel,
