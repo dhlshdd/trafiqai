@@ -29,17 +29,18 @@ function NavItem({ to, icon, label, live, badge, onClick }) {
 }
 
 export function useTheme() {
-  const [light, setLight] = useState(() => {
-    try { return localStorage.getItem("cs_theme") === "light"; }
-    catch { return false; }
-  });
+  // trafiQ is intentionally dark-only: ignore any legacy light preference.
   useEffect(() => {
-    if (light) document.documentElement.setAttribute("data-theme", "light");
-    else document.documentElement.removeAttribute("data-theme");
-    try { localStorage.setItem("cs_theme", light ? "light" : "dark"); } catch { /* ignore */ }
-  }, [light]);
-  const toggle = () => setLight((value) => !value);
-  return [light, toggle];
+    document.documentElement.removeAttribute("data-theme");
+    document.documentElement.style.colorScheme = "dark";
+    try { localStorage.setItem("cs_theme", "dark"); } catch { /* ignore */ }
+  }, []);
+  const toggle = () => {
+    document.documentElement.removeAttribute("data-theme");
+    document.documentElement.style.colorScheme = "dark";
+    try { localStorage.setItem("cs_theme", "dark"); } catch { /* ignore */ }
+  };
+  return [false, toggle];
 }
 
 export default function Layout() {
@@ -58,11 +59,7 @@ export default function Layout() {
     const onResize = () => { if (window.innerWidth > 900) setOpen(false); };
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
-    return () => {
-      document.body.classList.remove("sidebar-open");
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("resize", onResize);
-    };
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("resize", onResize); };
   }, [open]);
 
   const path = location.pathname.replace(/^\/|\/$/g, "").replace(/\//g, " / ").toUpperCase() || "HOME";
@@ -101,7 +98,7 @@ export default function Layout() {
 
         <div className="sidebar-bottom">
           <div className="security-card"><div className="security-icon">☁</div><div><strong>Edge Proxied</strong><span>5-Model AI Shield</span></div></div>
-          <Link to="/" onClick={() => setOpen(false)} className="secondary-button" style={{ width: "100%", marginBottom: 8, fontSize: 11 }}>🌍 Public Radar</Link>
+          <Link to="/" className="secondary-button" style={{ width: "100%", marginBottom: 8, fontSize: 11 }}>🌍 Public Radar</Link>
           <button type="button" className="logout-button" onClick={() => { logout(); navigate("/login"); }}>
             <span>↪</span><span>Logout</span>
           </button>
@@ -116,7 +113,7 @@ export default function Layout() {
             <span className="topbar-path">SECURITY / {path}</span>
           </div>
           <div className="topbar-right">
-            <button type="button" className="theme-toggle-btn" onClick={toggleTheme}>{light ? "☾ Dark Mode" : "☀ Light Mode"}</button>
+            <span className="theme-toggle-btn dark-mode-indicator" aria-label="Dark mode enabled">◐ DARK MODE</span>
             <div className="system-status">
               <span className="status-pulse" style={{ background: backendInfo?.ok ? undefined : "#fbbf24" }}></span>
               <span>{backendInfo?.ok ? "SQLITE API ONLINE" : "BACKEND CONNECTING"}</span>

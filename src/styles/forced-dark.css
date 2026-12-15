@@ -1,0 +1,41 @@
+/* trafiQ Ai — enforced dark-only theme. Loaded after all theme overrides. */
+:root {
+  color-scheme: dark !important;
+  --bg: #080b12 !important;
+  --bg-soft: #0d111a !important;
+  --panel: #111722 !important;
+  --panel-2: #171f2c !important;
+  --border: rgba(148, 163, 184, .15) !important;
+  --text: #edf2f8 !important;
+  --muted: #929dad !important;
+  --kicker: #8bb8ff !important;
+  --link: #8bb8ff !important;
+  --primary: #477fe8 !important;
+}
+html, body, #root { min-height: 100%; background-color: #080b12 !important; color-scheme: dark !important; }
+body, .app-shell, .main-content, .content-area { background-color: #080b12 !important; color: #edf2f8 !important; }
+.sidebar, .topbar, .panel, .public-panel, .website-card, .form-panel, .stat-card,
+.mini-website, .empty-websites, .profile-card, .table-wrap, .modal, .dropdown-menu {
+  background-color: #111722 !important;
+  border-color: rgba(148, 163, 184, .15) !important;
+  color: #edf2f8 !important;
+}
+input, select, textarea, button { color-scheme: dark !important; }
+input, select, textarea, .form-input {
+  background-color: #0d131d !important;
+  color: #edf2f8 !important;
+  border-color: rgba(148, 163, 184, .22) !important;
+}
+input::placeholder, textarea::placeholder { color: #788496 !important; }
+.dark-mode-indicator { cursor: default !important; user-select: none; }
+/* Defeat legacy light-mode selectors and stale browser preferences. */
+html[data-theme="light"], html[data-theme="light"] body,
+html[data-theme="light"] #root, html[data-theme="light"] .app-shell,
+html[data-theme="light"] .main-content, html[data-theme="light"] .content-area,
+html[data-theme="light"] .sidebar, html[data-theme="light"] .topbar,
+html[data-theme="light"] .panel, html[data-theme="light"] .public-panel,
+html[data-theme="light"] .website-card, html[data-theme="light"] .form-panel,
+html[data-theme="light"] .stat-card, html[data-theme="light"] .table-wrap {
+  background-color: #080b12 !important;
+  color: #edf2f8 !important;
+}
