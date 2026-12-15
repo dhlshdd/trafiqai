@@ -191,6 +191,18 @@ export function AppProvider({ children }) {
     const { token, user: u } = await api.post("/api/auth/register", { username, email, password });
     setStoredToken(token);
     setStoredUser(u);
+<<<<<<< HEAD
+=======
+    setUser(u);
+    await refreshAll(u);
+    return u;
+  }, [refreshAll]);
+
+  const loginWithGoogle = useCallback(async (credential) => {
+    const { token, user: u } = await api.post("/api/auth/google", { credential });
+    setStoredToken(token);
+    setStoredUser(u);
+>>>>>>> e52f486 (Update TraficQ AI project)
     setUser(u);
     await refreshAll(u);
     return u;
@@ -338,14 +350,14 @@ export function AppProvider({ children }) {
 
   const value = useMemo(() => ({
     db, user, needsSetup, authReady, backendInfo, mlMetrics, publicOverview, tick, messages, flash,
-    refreshAll, setupAdmin, login, register, logout, updateProfile, changePassword,
+    refreshAll, setupAdmin, login, register, loginWithGoogle, logout, updateProfile, changePassword,
     addWebsite, updateWebsite, deleteWebsite, verifyWebsite, probeWebsite, testAlert,
     addRule, toggleRule, deleteRule, blockIp, toggleBlockIp, deleteBlockIp,
     recordFlow, submitLogFeedback, incidentAction, retrainModel,
     adminToggleUser, adminDeleteUser, adminAssignWebsite, resetAll,
   }), [
     db, user, needsSetup, authReady, backendInfo, mlMetrics, publicOverview, tick, messages, flash,
-    refreshAll, setupAdmin, login, register, logout, updateProfile, changePassword,
+    refreshAll, setupAdmin, login, register, loginWithGoogle, logout, updateProfile, changePassword,
     addWebsite, updateWebsite, deleteWebsite, verifyWebsite, probeWebsite, testAlert,
     addRule, toggleRule, deleteRule, blockIp, toggleBlockIp, deleteBlockIp,
     recordFlow, submitLogFeedback, incidentAction, retrainModel,

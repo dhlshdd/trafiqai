@@ -125,8 +125,11 @@ export default function Layout() {
         </header>
 
         {messages.length > 0 && (
-          <div className="global-messages">
-            {messages.map((m) => <div key={m.id} className={`alert-message ${m.type}`}>{m.text}</div>)}
+          <div className="toast-viewport" role="region" aria-label="Notifications" aria-live="polite">
+            {messages.map((m) => <div key={m.id} className={`toast-message ${m.type}`} role="status">
+              <span className="toast-indicator" aria-hidden="true">{m.type === "error" ? "!" : m.type === "warning" ? "⚠" : "✓"}</span>
+              <span>{m.text}</span>
+            </div>)}
           </div>
         )}
 

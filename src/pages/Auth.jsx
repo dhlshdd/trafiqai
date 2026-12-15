@@ -115,7 +115,10 @@ export function Login() {
     nav(loc.state?.from || (isAdmin(u) ? "/admin-dashboard" : "/dashboard"), { replace: true });
   }, [loginWithGoogle, nav, loc.state]);
   const googleError = useCallback((message) => setError(message), []);
+<<<<<<< HEAD
 
+=======
+>>>>>>> e52f486 (Update TraficQ AI project)
 
   if (user) return <Navigate to={isAdmin(user) ? "/admin-dashboard" : "/dashboard"} replace />;
   if (authReady && needsSetup) return <InitialSetup />;
@@ -162,7 +165,10 @@ export function Register() {
     nav(isAdmin(u) ? "/admin-dashboard" : "/dashboard", { replace: true });
   }, [loginWithGoogle, nav]);
   const googleError = useCallback((message) => setError(message), []);
+<<<<<<< HEAD
 
+=======
+>>>>>>> e52f486 (Update TraficQ AI project)
 
   const submit = async (e) => {
     e.preventDefault();

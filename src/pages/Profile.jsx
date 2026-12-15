@@ -6,6 +6,7 @@ import { PageHeader, fmtDate } from "../components/ui";
 
 export default function Profile() {
   const { user, updateProfile, changePassword, flash, resetAll } = useApp();
+  const [username, setUsername] = useState(user.username || "");
   const [email, setEmail] = useState(user.email || "");
   const [webhookUrl, setWebhookUrl] = useState(user.webhookUrl || "");
   const [webhookEnabled, setWebhookEnabled] = useState(!!user.webhookEnabled);
@@ -21,7 +22,7 @@ export default function Profile() {
   const saveProfile = async (e) => {
     e.preventDefault();
     try {
-      await updateProfile({ email: email.trim(), webhookUrl: webhookUrl.trim(), webhookEnabled });
+      await updateProfile({ username: username.trim(), email: email.trim(), webhookUrl: webhookUrl.trim(), webhookEnabled });
       flash("Profile & alert webhook settings updated.");
     } catch (err) { flash(err.message, "error"); }
   };
@@ -70,6 +71,9 @@ export default function Profile() {
         <div className="panel">
           <div className="panel-header"><div><span className="page-kicker">INSTANT THREAT NOTIFICATIONS</span><h2>Alert Email &amp; Webhook</h2></div></div>
           <form onSubmit={saveProfile} style={{ display: "grid", gap: 12 }}>
+            <div><label className="lbl">Username</label>
+              <input type="text" required minLength={3} maxLength={24} pattern="[A-Za-z0-9_.-]+" title="Use 3–24 letters, numbers, dots, underscores or hyphens." style={{ width: "100%" }} value={username} onChange={(e) => setUsername(e.target.value)} />
+              <small className="field-hint">3–24 characters: letters, numbers, dots, underscores or hyphens.</small></div>
             <div><label className="lbl">Notification Email</label>
               <input type="email" required style={{ width: "100%" }} placeholder="yourname@gmail.com" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
             <div><label className="lbl">Webhook Push URL (Slack / Discord / JSON Endpoint)</label>

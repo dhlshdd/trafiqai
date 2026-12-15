@@ -524,15 +524,23 @@ async function handleApi(req, res, urlObj) {
     const user = requireAuth(req, res, urlObj);
     if (!user) return;
     const body = await readBody(req);
+    const username = String(body.username ?? user.username).trim();
     const email = String(body.email ?? user.email).trim();
     const webhookUrl = String(body.webhookUrl ?? user.webhookUrl).trim();
     const webhookEnabled = body.webhookEnabled !== undefined ? (body.webhookEnabled ? 1 : 0) : user.webhookEnabled;
+    if (!/^[A-Za-z0-9_.-]{3,24}$/.test(username)) {
+      return json(req, res, 400, { error: "Username must be 3–24 characters and use only letters, numbers, dots, underscores or hyphens." });
+    }
+    const existingUsername = db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id <> ?").get(username, user.id);
+    if (existingUsername) {
+      return json(req, res, 409, { error: "That username is already in use. Choose another one." });
+    }
     if (webhookUrl && !/^https?:\/\//i.test(webhookUrl)) {
       return json(req, res, 400, { error: "Webhook URL must start with http:// or https://" });
     }
-    db.prepare("UPDATE users SET email = ?, webhookUrl = ?, webhookEnabled = ? WHERE id = ?")
-      .run(email, webhookUrl, webhookEnabled, user.id);
-    writeAudit(user.id, "PROFILE_UPDATED", email);
+    db.prepare("UPDATE users SET username = ?, email = ?, webhookUrl = ?, webhookEnabled = ? WHERE id = ?")
+      .run(username, email, webhookUrl, webhookEnabled, user.id);
+    writeAudit(user.id, "PROFILE_UPDATED", `username=${username}; email=${email}`);
     const updated = db.prepare("SELECT * FROM users WHERE id = ?").get(user.id);
     return json(req, res, 200, { user: sanitizeUser(updated) });
   }
