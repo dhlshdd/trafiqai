@@ -40,13 +40,16 @@ html[data-theme="light"] .stat-card, html[data-theme="light"] .table-wrap {
   color: #edf2f8 !important;
 }
 
-/* Keep the signed-in name and role beside the profile avatar on all screens. */
-.topbar-right .user-profile { display: flex !important; align-items: center !important; gap: 9px !important; min-width: 0; }
-.topbar-right .user-info { display: flex !important; flex-direction: column !important; min-width: 0; line-height: 1.25; }
+/* User identity sits left of a circular avatar, at the far-right edge of the topbar. */
+.topbar-right { margin-left: auto !important; }
+.topbar-right .user-profile { display: flex !important; flex-direction: row !important; align-items: center !important; justify-content: flex-end !important; gap: 10px !important; min-width: 0; margin-left: auto !important; }
+.topbar-right .user-info { display: flex !important; flex-direction: column !important; align-items: flex-end !important; text-align: right !important; min-width: 0; line-height: 1.25; order: 1; }
 .topbar-right .user-info strong { display: block !important; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #edf2f8 !important; }
 .topbar-right .user-info span { display: block !important; color: #929dad !important; font-size: 10px; letter-spacing: .08em; }
+.topbar-right .user-profile .avatar { order: 2; width: 38px !important; height: 38px !important; min-width: 38px !important; border-radius: 50% !important; display: flex !important; align-items: center !important; justify-content: center !important; overflow: hidden; flex-shrink: 0; }
 @media (max-width: 600px) {
-  .topbar-right .user-profile { gap: 6px !important; }
+  .topbar-right .user-profile { gap: 7px !important; }
   .topbar-right .user-info strong { max-width: 92px; font-size: 11px; }
   .topbar-right .user-info span { font-size: 9px; }
+  .topbar-right .user-profile .avatar { width: 34px !important; height: 34px !important; min-width: 34px !important; }
 }

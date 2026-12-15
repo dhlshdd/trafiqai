@@ -118,8 +118,8 @@ export default function Layout() {
               <span>{backendInfo?.ok ? "SQLITE API ONLINE" : "BACKEND CONNECTING"}</span>
             </div>
             <div className="user-profile">
-              <div className="avatar" aria-hidden="true">{(user?.username || (isAdmin(user) ? "A" : "U"))[0].toUpperCase()}</div>
               <div className="user-info"><strong>{user?.username || (isAdmin(user) ? "Administrator" : "User")}</strong><span>{isAdmin(user) ? "ADMIN" : "USER"}</span></div>
+              <div className="avatar" aria-hidden="true">{(user?.username || (isAdmin(user) ? "A" : "U"))[0].toUpperCase()}</div>
             </div>
           </div>
         </header>
