@@ -25,7 +25,7 @@ export default function Profile() {
   }, [user]);
 
   useEffect(() => {
-    api.get("/api/auth/api-keys").then((r) => setKeys(r.keys || [])).catch(() => {});
+    api.get("/api/auth/api-keys").then((r) => setKeys(r.keys || [])).catch(() => { });
   }, []);
 
   const saveUsername = async (e) => {
