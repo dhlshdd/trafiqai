@@ -113,14 +113,13 @@ export default function Layout() {
             <span className="topbar-path">SECURITY / {path}</span>
           </div>
           <div className="topbar-right">
-            <span className="theme-toggle-btn dark-mode-indicator" aria-label="Dark mode enabled">◐ DARK MODE</span>
             <div className="system-status">
               <span className="status-pulse" style={{ background: backendInfo?.ok ? undefined : "#fbbf24" }}></span>
               <span>{backendInfo?.ok ? "SQLITE API ONLINE" : "BACKEND CONNECTING"}</span>
             </div>
             <div className="user-profile">
-              <div className="avatar">{user?.username?.[0]?.toUpperCase()}</div>
-              <div className="user-info"><strong>{user?.username}</strong><span>{isAdmin(user) ? "ADMIN" : "USER"}</span></div>
+              <div className="avatar" aria-hidden="true">{(user?.username || (isAdmin(user) ? "A" : "U"))[0].toUpperCase()}</div>
+              <div className="user-info"><strong>{user?.username || (isAdmin(user) ? "Administrator" : "User")}</strong><span>{isAdmin(user) ? "ADMIN" : "USER"}</span></div>
             </div>
           </div>
         </header>
