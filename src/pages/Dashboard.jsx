@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useApp } from "../store/AppContext";
 import { isThreatLog, liveStats, scopedBlocked, scopedLogs, scopedRules, since, threatCondition, userWebsites } from "../store/engine";
 import { MonitorCanvas } from "../components/Canvases";
-import { ConditionPill, LogTable, PageHeader, Stat, ZoneBadge, pct } from "../components/ui";
+import { ConditionPill, LogTable, PageHeader, Stat, pct } from "../components/ui";
 
 export default function Dashboard() {
   const { db, user } = useApp();
@@ -86,7 +86,7 @@ export default function Dashboard() {
         <div className="panel">
           <div className="panel-header"><div><span className="page-kicker">LATEST EVENTS</span><h2>Recent Security Stream</h2></div><Link to="/traffic-logs" className="text-link">All events →</Link></div>
           <LogTable db={db} logs={logs.slice(0, 10)} cols={["time", "zone", "source", "verdict", "action"]}
-            empty="No traffic records yet. Verify a zone and start traffic from the Live Monitor." />
+            empty="No traffic records yet. Verify a zone and connect your Edge Beacon to stream telemetry." />
         </div>
       </div>
     </>

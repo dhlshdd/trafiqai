@@ -46,7 +46,7 @@ export function useTheme() {
 export default function Layout() {
   const { db, user, logout, messages, backendInfo } = useApp();
   const [open, setOpen] = useState(false);
-  const [light, toggleTheme] = useTheme();
+  useTheme();
   const location = useLocation();
   const navigate = useNavigate();
   const close = () => { if (window.innerWidth <= 900) setOpen(false); };

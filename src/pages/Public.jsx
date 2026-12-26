@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { useApp } from "../store/AppContext";
 import { isThreatLog, since, threatCondition, websiteName } from "../store/engine";
-import { MODEL_METRICS } from "../ml/predict";
+import { MODEL_METRICS } from "../ml/meta";
 import { MonitorCanvas, GlobeCanvas } from "../components/Canvases";
 import { ConditionPill, fmtTime } from "../components/ui";
 
@@ -55,7 +55,7 @@ export default function Public() {
           <div className="hero-visual" aria-label="trafiQ security dashboard preview">
             <div className="hero-orbit hero-orbit-one" /><div className="hero-orbit hero-orbit-two" />
             <div className="preview-window">
-              <div className="preview-top"><span className="preview-brand"><b>t.</b> trafiQ <small>SECURITY</small></span><span className="preview-live"><i /> SYSTEM LIVE</span><span className="preview-avatar">TQ</span></div>
+              <div className="preview-top"><span className="preview-brand"><img src="/trafiq-logo.png" alt="trafiQ Ai logo" className="preview-logo-img" /> trafiQ <small>AI SECURITY</small></span><span className="preview-live"><i /> SYSTEM LIVE</span><span className="preview-avatar">TQ</span></div>
               <div className="preview-heading"><div><small>OVERVIEW / EDGE NETWORK</small><strong>Good morning, operator.</strong></div><span className="preview-period">Last 24 hours⌄</span></div>
               <div className="preview-kpis">
                 <div><small>REQUESTS INSPECTED</small><strong>2.48M</strong><em>↗ 12.8%</em></div>
@@ -66,7 +66,7 @@ export default function Public() {
               <div className="preview-chart"><div className="chart-y"><span>60k</span><span>40k</span><span>20k</span><span>0</span></div><svg viewBox="0 0 520 130" preserveAspectRatio="none" role="img" aria-label="Illustrative traffic chart"><defs><linearGradient id="heroChartFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#3b82f6" stopOpacity=".28"/><stop offset="1" stopColor="#3b82f6" stopOpacity="0"/></linearGradient></defs><path d="M0 100 C25 92 35 94 55 76 S92 86 115 68 S148 78 170 58 S204 76 225 62 S255 44 278 58 S310 72 330 42 S365 54 385 35 S420 53 442 28 S480 43 520 12 L520 130 L0 130Z" fill="url(#heroChartFill)"/><path d="M0 100 C25 92 35 94 55 76 S92 86 115 68 S148 78 170 58 S204 76 225 62 S255 44 278 58 S310 72 330 42 S365 54 385 35 S420 53 442 28 S480 43 520 12" fill="none" stroke="#60a5fa" strokeWidth="2.5" vectorEffect="non-scaling-stroke"/></svg></div>
               <div className="preview-bottom"><span><i className="preview-status-dot" /> Edge network healthy</span><span>Updated just now</span></div>
             </div>
-            <div className="preview-float"><span className="float-icon">✦</span><div><small>AI THREAT DETECTION</small><strong>Threat blocked</strong><span>Suspicious traffic neutralized</span></div><b>✓</b></div>
+            <div className="preview-float"><span className="float-icon"><img src="/trafiq-logo.png" alt="" className="float-logo-img" /></span><div><small>AI THREAT DETECTION</small><strong>Threat blocked</strong><span>Suspicious traffic neutralized</span></div><b>✓</b></div>
           </div>
         </section>
 

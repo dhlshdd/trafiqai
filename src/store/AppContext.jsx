@@ -20,7 +20,7 @@ import {
 } from "../api/client";
 
 import { emptyDb } from "./db";
-import { MODEL_METRICS } from "../ml/predict";
+import { MODEL_METRICS } from "../ml/meta";
 
 const AppContext = createContext(null);
 

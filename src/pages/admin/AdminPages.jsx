@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, apiUrl, getStoredToken } from "../../api/client";
 import { useApp } from "../../store/AppContext";
 import { isThreatLog, websiteName } from "../../store/engine";
-import { MODEL_METRICS } from "../../ml/predict";
+import { MODEL_METRICS } from "../../ml/meta";
 import { LogTable, PageHeader, Stat, fmtDate, fmtDateTime } from "../../components/ui";
 import Reports from "../Reports";
 

@@ -225,4 +225,37 @@ test("Full production API lifecycle: setup, verification, Cloudflare sync, signe
   const rb = await apiReq("POST", "/api/ml/rollback", { versionTag: "v2.0.0-base" }, authH);
   assert.equal(rb.status, 200);
   assert.equal(rb.data.ok, true);
+
+  // 9. Profile username update, duplicate guard, /api/auth/me token rotation, and Google OAuth guard
+  const regUser = await apiReq("POST", "/api/auth/register", {
+    username: "student1",
+    email: "student1@college.edu",
+    password: "StudentPassword!2026",
+  });
+  assert.equal(regUser.status, 201);
+  const stuH = { Authorization: `Bearer ${regUser.data.token}` };
+
+  const badName = await apiReq("PUT", "/api/auth/profile", { username: "x!" }, stuH);
+  assert.equal(badName.status, 400);
+
+  const dupName = await apiReq("PUT", "/api/auth/profile", { username: "collegeadmin" }, stuH);
+  assert.equal(dupName.status, 409);
+
+  const renamed = await apiReq("PUT", "/api/auth/profile", { username: "student_one" }, stuH);
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.data.user.username, "student_one");
+
+  const meRes = await apiReq("GET", "/api/auth/me", null, stuH);
+  assert.equal(meRes.status, 200);
+  assert.equal(meRes.data.user.username, "student_one");
+  assert.ok(meRes.data.token);
+
+  const loginRenamed = await apiReq("POST", "/api/auth/login", {
+    username: "student_one",
+    password: "StudentPassword!2026",
+  });
+  assert.equal(loginRenamed.status, 200);
+
+  const googleUnconfigured = await apiReq("POST", "/api/auth/google", { credential: "fake-token" });
+  assert.equal(googleUnconfigured.status, 503);
 });

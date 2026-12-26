@@ -3,13 +3,18 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../store/AppContext";
 import { isAdmin } from "../store/engine";
 
-function AuthShell({ title, subtitle, children }) {
+function AuthShell({ title, subtitle, offline, children }) {
   return (
     <div className="auth-page">
       <div className="auth-card">
         <Link to="/" className="auth-logo-link"><img src="/trafiq-logo.png" alt="trafiQ Ai" className="auth-logo-img" /></Link>
         <h1>{title}</h1>
         <p>{subtitle}</p>
+        {offline && (
+          <div className="error-box" role="alert">
+            Backend API is currently unreachable. Start the Node.js server (<code>npm start</code>) or set <code>VITE_API_URL</code> to your hosted API URL.
+          </div>
+        )}
         {children}
       </div>
     </div>
@@ -18,11 +23,11 @@ function AuthShell({ title, subtitle, children }) {
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
 
-function GoogleSignIn({ onSuccess, onError }) {
+function GoogleSignIn({ onSuccess, onError, disabled = false }) {
   const buttonRef = useRef(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (!GOOGLE_CLIENT_ID) return undefined;
+    if (!GOOGLE_CLIENT_ID || disabled) return undefined;
     let cancelled = false;
     const render = () => {
       if (cancelled || !window.google?.accounts?.id || !buttonRef.current) return;
@@ -57,17 +62,18 @@ function GoogleSignIn({ onSuccess, onError }) {
       return () => { cancelled = true; script.removeEventListener("load", render); };
     }
     return () => { cancelled = true; };
-  }, [onSuccess, onError]);
-  if (!GOOGLE_CLIENT_ID) return null;
+  }, [onSuccess, onError, disabled]);
+  if (!GOOGLE_CLIENT_ID || disabled) return null;
   return <div className="google-signin-wrap"><div ref={buttonRef} aria-label="Continue with Google" />{!ready && <span className="google-signin-hint">Loading Google sign-in…</span>}</div>;
 }
 
 function InitialSetup() {
-  const { setupAdmin } = useApp();
+  const { setupAdmin, authReady, backendInfo } = useApp();
   const nav = useNavigate();
   const [form, setForm] = useState({ username: "", email: "", password: "", confirm: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const offline = authReady && !backendInfo?.ok;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -86,25 +92,25 @@ function InitialSetup() {
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   return (
-    <AuthShell title="Initialize Platform Admin" subtitle="First-time deployment setup — create your root administrator account">
+    <AuthShell title="Initialize Platform Admin" subtitle="First-time deployment setup — create your root administrator account" offline={offline}>
       {error && <div className="error-box">{error}</div>}
       <form onSubmit={submit}>
         <label>Admin Username</label>
-        <input className="form-input" autoFocus value={form.username} onChange={set("username")} required minLength={3} />
+        <input className="form-input" autoFocus value={form.username} onChange={set("username")} required minLength={3} disabled={offline} />
         <label>Alert Email</label>
-        <input className="form-input" type="email" value={form.email} onChange={set("email")} required />
+        <input className="form-input" type="email" value={form.email} onChange={set("email")} required disabled={offline} />
         <label>Password (min 10 characters)</label>
-        <input className="form-input" type="password" value={form.password} onChange={set("password")} required minLength={10} />
+        <input className="form-input" type="password" value={form.password} onChange={set("password")} required minLength={10} disabled={offline} />
         <label>Confirm Password</label>
-        <input className="form-input" type="password" value={form.confirm} onChange={set("confirm")} required minLength={10} />
-        <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Initializing…" : "Create Root Admin"}</button>
+        <input className="form-input" type="password" value={form.confirm} onChange={set("confirm")} required minLength={10} disabled={offline} />
+        <button type="submit" className="primary-btn" disabled={busy || offline}>{busy ? "Initializing…" : "Create Root Admin"}</button>
       </form>
     </AuthShell>
   );
 }
 
 export function Login() {
-  const { user, needsSetup, authReady, login, loginWithGoogle } = useApp();
+  const { user, needsSetup, authReady, backendInfo, login, loginWithGoogle } = useApp();
   const nav = useNavigate();
   const loc = useLocation();
   const [form, setForm] = useState({ username: "", password: "" });
@@ -116,9 +122,10 @@ export function Login() {
   }, [loginWithGoogle, nav, loc.state]);
   const googleError = useCallback((message) => setError(message), []);
 
-
   if (user) return <Navigate to={isAdmin(user) ? "/admin-dashboard" : "/dashboard"} replace />;
   if (authReady && needsSetup) return <InitialSetup />;
+
+  const offline = authReady && !backendInfo?.ok;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -126,42 +133,45 @@ export function Login() {
     setBusy(true);
     const u = await login(form.username, form.password);
     setBusy(false);
-    if (!u) return setError("Invalid username or password.");
+    if (!u) return setError(offline ? "Cannot sign in while the backend API is offline." : "Invalid username or password.");
     nav(loc.state?.from || (isAdmin(u) ? "/admin-dashboard" : "/dashboard"), { replace: true });
   };
 
   return (
-    <AuthShell title="trafiQ Ai Console" subtitle="Enterprise DDoS protection & AI edge telemetry">
+    <AuthShell title="trafiQ Ai Console" subtitle="Enterprise DDoS protection & AI edge telemetry" offline={offline}>
       {error && <div className="error-box">{error}</div>}
       <form onSubmit={submit}>
         <label>Username</label>
-        <input className="form-input" autoFocus value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
+        <input className="form-input" autoFocus value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required disabled={offline} />
         <label>Password</label>
-        <input className="form-input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
-        <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Signing in…" : "Sign In"}</button>
+        <input className="form-input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required disabled={offline} />
+        <button type="submit" className="primary-btn" disabled={busy || offline}>{busy ? "Signing in…" : "Sign In"}</button>
       </form>
-      <GoogleSignIn onSuccess={googleSuccess} onError={googleError} />
+      <GoogleSignIn onSuccess={googleSuccess} onError={googleError} disabled={offline} />
       <div className="auth-link">Need a monitoring account? <Link to="/register">Register</Link></div>
     </AuthShell>
   );
 }
 
 export function Register() {
-  const { user, needsSetup, authReady, register, loginWithGoogle } = useApp();
+  const { user, needsSetup, authReady, backendInfo, register, loginWithGoogle } = useApp();
   const nav = useNavigate();
   const [form, setForm] = useState({ username: "", email: "", password1: "", password2: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  if (user) return <Navigate to="/dashboard" replace />;
-  if (authReady && needsSetup) return <InitialSetup />;
-
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  // Hooks must always run in the same order before any conditional returns
   const googleSuccess = useCallback(async (credential) => {
     const u = await loginWithGoogle(credential);
     nav(isAdmin(u) ? "/admin-dashboard" : "/dashboard", { replace: true });
   }, [loginWithGoogle, nav]);
   const googleError = useCallback((message) => setError(message), []);
+
+  if (user) return <Navigate to="/dashboard" replace />;
+  if (authReady && needsSetup) return <InitialSetup />;
+
+  const offline = authReady && !backendInfo?.ok;
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   const submit = async (e) => {
     e.preventDefault();
@@ -178,16 +188,16 @@ export function Register() {
   };
 
   return (
-    <AuthShell title="Create Account" subtitle="Protect and monitor your production domains">
+    <AuthShell title="Create Account" subtitle="Protect and monitor your production domains" offline={offline}>
       <form onSubmit={submit}>
-        <label>Username</label><input className="form-input" value={form.username} onChange={set("username")} required />
-        <label>Email</label><input className="form-input" type="email" value={form.email} onChange={set("email")} required />
-        <label>Password (min 8 characters)</label><input className="form-input" type="password" value={form.password1} onChange={set("password1")} required minLength={8} />
-        <label>Confirm Password</label><input className="form-input" type="password" value={form.password2} onChange={set("password2")} required minLength={8} />
+        <label>Username</label><input className="form-input" value={form.username} onChange={set("username")} required disabled={offline} />
+        <label>Email</label><input className="form-input" type="email" value={form.email} onChange={set("email")} required disabled={offline} />
+        <label>Password (min 8 characters)</label><input className="form-input" type="password" value={form.password1} onChange={set("password1")} required minLength={8} disabled={offline} />
+        <label>Confirm Password</label><input className="form-input" type="password" value={form.password2} onChange={set("password2")} required minLength={8} disabled={offline} />
         {error && <div className="error-box">{error}</div>}
-        <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Creating Account…" : "Create Account"}</button>
+        <button type="submit" className="primary-btn" disabled={busy || offline}>{busy ? "Creating Account…" : "Create Account"}</button>
       </form>
-      <GoogleSignIn onSuccess={googleSuccess} onError={googleError} />
+      <GoogleSignIn onSuccess={googleSuccess} onError={googleError} disabled={offline} />
       <div className="auth-link">Already registered? <Link to="/login">Sign in</Link></div>
     </AuthShell>
   );

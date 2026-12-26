@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../../api/client";
 import { useApp } from "../../store/AppContext";
-import { MODEL_METRICS } from "../../ml/predict";
+import { MODEL_METRICS } from "../../ml/meta";
 import { Bar, PageHeader, Stat, fmtDateTime } from "../../components/ui";
 
 const ARTIFACTS = ["ensemble_model.json", "feature_baseline.json", "metrics.json"];

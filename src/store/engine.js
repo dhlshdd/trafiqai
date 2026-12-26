@@ -1,4 +1,4 @@
-import { isThreatLabel } from "../ml/predict";
+import { isThreatLabel } from "../ml/meta";
 
 const MIN = 60 * 1000;
 

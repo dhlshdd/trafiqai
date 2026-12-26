@@ -2,9 +2,9 @@
 // Mirrors server/ml/predict.js & server/ml/features.js exactly.
 import ensemble from "./model/ensemble_model.json";
 import baseline from "./model/feature_baseline.json";
-import metrics from "./model/metrics.json";
+import { MODEL_METRICS, THREAT_LABELS, isThreatLabel } from "./meta";
 
-export const THREAT_LABELS = new Set(["MALICIOUS", "DDOS"]);
+export { MODEL_METRICS, THREAT_LABELS, isThreatLabel };
 export const FEATURE_NAMES = [
   "Flow Duration",
   "Total Fwd Packets",
@@ -20,7 +20,6 @@ export const FEATURE_NAMES = [
   "Packet Length Variance",
 ];
 export const ALL_FEATURE_NAMES = ensemble.features || FEATURE_NAMES;
-export const MODEL_METRICS = metrics;
 
 export const ATTACK_CLASSES = ensemble.attack_classes || [
   "Normal",
@@ -39,10 +38,6 @@ export const ATTACK_LABELS_DISPLAY = {
   Slowloris: "Slowloris Connection Exhaustion",
   Botnet_Probe: "Botnet Scan / Anomalous Probe",
 };
-
-export function isThreatLabel(label) {
-  return THREAT_LABELS.has(String(label || "").trim().toUpperCase());
-}
 
 const sigmoid = (z) => 1 / (1 + Math.exp(-Math.max(-35, Math.min(35, z))));
 const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
