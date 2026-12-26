@@ -28,15 +28,15 @@ function percentile(arr, p) {
   return Math.round(sorted[idx] * 100) / 100;
 }
 
-export function getAiDriftMetrics() {
+export async function getAiDriftMetrics() {
   const db = getDb();
-  const recentLogs = db.prepare("SELECT confidence, prediction FROM traffic_logs ORDER BY id DESC LIMIT 200").all();
+  const recentLogs = await db.all(`SELECT "confidence", "prediction" FROM "traffic_logs" ORDER BY "id" DESC LIMIT 200`);
   const avgConfidence = recentLogs.length
     ? Math.round((recentLogs.reduce((a, b) => a + Number(b.confidence || 0), 0) / recentLogs.length) * 100) / 100
     : null;
   const lowConfCount = recentLogs.filter((r) => Number(r.confidence || 0) < 70).length;
-  const feedbackCount = db.prepare("SELECT COUNT(*) AS c FROM ml_feedback").get().c;
-  const totalLogged = db.prepare("SELECT COUNT(*) AS c FROM traffic_logs").get().c;
+  const feedbackCount = Number((await db.get(`SELECT COUNT(*) AS c FROM "ml_feedback"`)).c || 0);
+  const totalLogged = Number((await db.get(`SELECT COUNT(*) AS c FROM "traffic_logs"`)).c || 0);
   const driftDetected = (avgConfidence !== null && avgConfidence < 82) || (recentLogs.length >= 20 && lowConfCount / recentLogs.length > 0.2);
 
   return {
@@ -49,10 +49,11 @@ export function getAiDriftMetrics() {
   };
 }
 
-export function getObservabilitySnapshot() {
+export async function getObservabilitySnapshot() {
   const mem = process.memoryUsage();
   const cpus = os.cpus()?.length || 1;
   const load = os.loadavg()[0] || 0;
+  const [drift, alerts] = await Promise.all([getAiDriftMetrics(), getAlertStats()]);
 
   return {
     process: {
@@ -73,9 +74,9 @@ export function getObservabilitySnapshot() {
       inferenceCount: aiSamples.length,
       p50Ms: percentile(aiSamples, 50),
       p95Ms: percentile(aiSamples, 95),
-      drift: getAiDriftMetrics(),
+      drift,
     },
-    alerts: getAlertStats(),
+    alerts,
     backups: listBackups(),
   };
 }

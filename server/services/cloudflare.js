@@ -50,8 +50,12 @@ export async function pushCloudflareBlock(website, ipAddress, reason = "trafiQ A
   const ruleId = result?.id || "";
   if (ruleId) {
     const db = getDb();
-    db.prepare("UPDATE blocked_ips SET cfRuleId = ? WHERE websiteId = ? AND ipAddress = ?")
-      .run(ruleId, website.id, ipAddress);
+    await db.run(
+      `UPDATE "blocked_ips" SET "cfRuleId" = ? WHERE "websiteId" = ? AND "ipAddress" = ?`,
+      ruleId,
+      website.id,
+      ipAddress
+    );
   }
   return ruleId;
 }

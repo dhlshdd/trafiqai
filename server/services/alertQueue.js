@@ -7,20 +7,27 @@ let queueTimer = null;
 export async function enqueueAndSendAlert({ websiteId, channel, target, subject, payload }) {
   const db = getDb();
   const now = new Date().toISOString();
-  const info = db.prepare(`
-    INSERT INTO alert_deliveries (websiteId, channel, target, subject, payloadJson, status, attempts, maxAttempts, nextRetryAt, createdAt)
-    VALUES (?, ?, ?, ?, ?, 'PENDING', 0, 3, ?, ?)
-  `).run(websiteId ?? null, channel, target, subject, JSON.stringify(payload), now, now);
+  const info = await db.run(
+    `INSERT INTO "alert_deliveries" ("websiteId", "channel", "target", "subject", "payloadJson", "status", "attempts", "maxAttempts", "nextRetryAt", "createdAt")
+     VALUES (?, ?, ?, ?, ?, 'PENDING', 0, 3, ?, ?)`,
+    websiteId ?? null,
+    channel,
+    target,
+    subject,
+    JSON.stringify(payload),
+    now,
+    now
+  );
 
   return attemptDelivery(info.lastInsertRowid);
 }
 
 async function attemptDelivery(deliveryId) {
   const db = getDb();
-  const row = db.prepare("SELECT * FROM alert_deliveries WHERE id = ?").get(deliveryId);
+  const row = await db.get(`SELECT * FROM "alert_deliveries" WHERE "id" = ?`, deliveryId);
   if (!row || row.status === "DELIVERED" || row.status === "FAILED") return row;
 
-  const attempts = row.attempts + 1;
+  const attempts = Number(row.attempts) + 1;
   const payload = JSON.parse(row.payloadJson || "{}");
 
   try {
@@ -41,22 +48,30 @@ async function attemptDelivery(deliveryId) {
     }
 
     const doneAt = new Date().toISOString();
-    db.prepare(`
-      UPDATE alert_deliveries
-      SET status = 'DELIVERED', attempts = ?, lastError = '', deliveredAt = ?, nextRetryAt = NULL
-      WHERE id = ?
-    `).run(attempts, doneAt, deliveryId);
+    await db.run(
+      `UPDATE "alert_deliveries"
+       SET "status" = 'DELIVERED', "attempts" = ?, "lastError" = '', "deliveredAt" = ?, "nextRetryAt" = NULL
+       WHERE "id" = ?`,
+      attempts,
+      doneAt,
+      deliveryId
+    );
   } catch (err) {
-    const failedOut = attempts >= row.maxAttempts;
+    const failedOut = attempts >= Number(row.maxAttempts);
     const delay = RETRY_DELAYS_MS[Math.min(attempts - 1, RETRY_DELAYS_MS.length - 1)];
     const nextRetry = failedOut ? null : new Date(Date.now() + delay).toISOString();
-    db.prepare(`
-      UPDATE alert_deliveries
-      SET status = ?, attempts = ?, lastError = ?, nextRetryAt = ?
-      WHERE id = ?
-    `).run(failedOut ? "FAILED" : "RETRYING", attempts, err.message, nextRetry, deliveryId);
+    await db.run(
+      `UPDATE "alert_deliveries"
+       SET "status" = ?, "attempts" = ?, "lastError" = ?, "nextRetryAt" = ?
+       WHERE "id" = ?`,
+      failedOut ? "FAILED" : "RETRYING",
+      attempts,
+      err.message,
+      nextRetry,
+      deliveryId
+    );
   }
-  return db.prepare("SELECT * FROM alert_deliveries WHERE id = ?").get(deliveryId);
+  return db.get(`SELECT * FROM "alert_deliveries" WHERE "id" = ?`, deliveryId);
 }
 
 export function startAlertRetryWorker() {
@@ -65,11 +80,12 @@ export function startAlertRetryWorker() {
     try {
       const db = getDb();
       const now = new Date().toISOString();
-      const due = db.prepare(`
-        SELECT id FROM alert_deliveries
-        WHERE status IN ('PENDING', 'RETRYING') AND (nextRetryAt IS NULL OR nextRetryAt <= ?)
-        ORDER BY id ASC LIMIT 10
-      `).all(now);
+      const due = await db.all(
+        `SELECT "id" FROM "alert_deliveries"
+         WHERE "status" IN ('PENDING', 'RETRYING') AND ("nextRetryAt" IS NULL OR "nextRetryAt" <= ?)
+         ORDER BY "id" ASC LIMIT 10`,
+        now
+      );
       for (const item of due) {
         await attemptDelivery(item.id);
       }
@@ -78,14 +94,14 @@ export function startAlertRetryWorker() {
   queueTimer.unref();
 }
 
-export function getAlertStats() {
+export async function getAlertStats() {
   const db = getDb();
-  const rows = db.prepare("SELECT status, COUNT(*) AS c FROM alert_deliveries GROUP BY status").all();
-  const counts = Object.fromEntries(rows.map((r) => [r.status, r.c]));
-  const recent = db.prepare(`
-    SELECT a.id, a.channel, a.target, a.subject, a.status, a.attempts, a.lastError, a.createdAt, a.deliveredAt, w.name AS websiteName
-    FROM alert_deliveries a LEFT JOIN websites w ON w.id = a.websiteId
-    ORDER BY a.id DESC LIMIT 20
-  `).all();
+  const rows = await db.all(`SELECT "status", COUNT(*) AS c FROM "alert_deliveries" GROUP BY "status"`);
+  const counts = Object.fromEntries(rows.map((r) => [r.status, Number(r.c || 0)]));
+  const recent = await db.all(`
+    SELECT a."id", a."channel", a."target", a."subject", a."status", a."attempts", a."lastError", a."createdAt", a."deliveredAt", w."name" AS "websiteName"
+    FROM "alert_deliveries" a LEFT JOIN "websites" w ON w."id" = a."websiteId"
+    ORDER BY a."id" DESC LIMIT 20
+  `);
   return { counts, recent };
 }

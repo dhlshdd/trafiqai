@@ -3,7 +3,7 @@ import { OAuth2Client } from "google-auth-library";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getDb, needsInitialSetup, resetDatabase } from "./db/database.js";
+import { getDb, initDb, needsInitialSetup, resetDatabase } from "./db/database.js";
 import {
   checkAuthRateLimit, checkRateLimit, hashApiKey, hashPassword, isEnvJwtSecret,
   randomHex, signBeaconToken, signToken, verifyBeaconSignature, verifyPassword, verifyToken,
@@ -35,13 +35,13 @@ const ALLOWED_ORIGINS = (process.env.TRAFIQ_ALLOWED_ORIGINS || "")
 function sanitizeUser(u) {
   if (!u) return null;
   return {
-    id: u.id,
+    id: Number(u.id),
     username: u.username,
     email: u.email,
-    isStaff: !!u.isStaff,
-    isActive: !!u.isActive,
+    isStaff: !!Number(u.isStaff),
+    isActive: !!Number(u.isActive),
     webhookUrl: u.webhookUrl || "",
-    webhookEnabled: !!u.webhookEnabled,
+    webhookEnabled: !!Number(u.webhookEnabled),
     dateJoined: u.dateJoined,
   };
 }
@@ -51,12 +51,18 @@ function hydrateWebsite(w) {
   const { cloudflareToken, ...rest } = w;
   return {
     ...rest,
-    monitoringEnabled: !!w.monitoringEnabled,
-    underAttackMode: !!w.underAttackMode,
-    autoMitigation: !!w.autoMitigation,
-    emailAlertsEnabled: !!w.emailAlertsEnabled,
-    proxyEnabled: !!w.proxyEnabled,
-    cloudflareSyncEnabled: !!w.cloudflareSyncEnabled,
+    id: Number(w.id),
+    ownerId: Number(w.ownerId),
+    rateLimitRpm: Number(w.rateLimitRpm),
+    totalRequests: Number(w.totalRequests || 0),
+    benignRequests: Number(w.benignRequests || 0),
+    maliciousRequests: Number(w.maliciousRequests || 0),
+    monitoringEnabled: !!Number(w.monitoringEnabled),
+    underAttackMode: !!Number(w.underAttackMode),
+    autoMitigation: !!Number(w.autoMitigation),
+    emailAlertsEnabled: !!Number(w.emailAlertsEnabled),
+    proxyEnabled: !!Number(w.proxyEnabled),
+    cloudflareSyncEnabled: !!Number(w.cloudflareSyncEnabled),
     cloudflareConfigured: !!(w.cloudflareZoneId && cloudflareToken),
   };
 }
@@ -112,49 +118,51 @@ function readBody(req, maxBytes = 4 * 1024 * 1024) {
   });
 }
 
-function getAuthUser(req, urlObj) {
+async function getAuthUser(req, urlObj) {
   const db = getDb();
   const auth = req.headers.authorization || "";
   const rawToken = auth.startsWith("Bearer ") ? auth.slice(7).trim() : (urlObj.searchParams.get("token") || "");
   if (rawToken) {
     const payload = verifyToken(rawToken);
     if (payload) {
-      const user = db.prepare("SELECT * FROM users WHERE id = ? AND isActive = 1").get(payload.sub);
+      const user = await db.get(`SELECT * FROM "users" WHERE "id" = ? AND "isActive" = 1`, payload.sub);
       if (user) return user;
     }
   }
   const apiKey = req.headers["x-api-key"];
   if (apiKey) {
-    const row = db.prepare("SELECT * FROM api_keys WHERE keyHash = ?").get(hashApiKey(apiKey));
+    const row = await db.get(`SELECT * FROM "api_keys" WHERE "keyHash" = ?`, hashApiKey(apiKey));
     if (row) {
-      db.prepare("UPDATE api_keys SET lastUsedAt = ? WHERE id = ?").run(new Date().toISOString(), row.id);
-      const user = db.prepare("SELECT * FROM users WHERE id = ? AND isActive = 1").get(row.userId);
+      await db.run(`UPDATE "api_keys" SET "lastUsedAt" = ? WHERE "id" = ?`, new Date().toISOString(), row.id);
+      const user = await db.get(`SELECT * FROM "users" WHERE "id" = ? AND "isActive" = 1`, row.userId);
       if (user) return user;
     }
   }
   return null;
 }
 
-function requireAuth(req, res, urlObj, adminOnly = false) {
-  const user = getAuthUser(req, urlObj);
+async function requireAuth(req, res, urlObj, adminOnly = false) {
+  const user = await getAuthUser(req, urlObj);
   if (!user) {
     json(req, res, 401, { error: "Authentication required." });
     return null;
   }
-  if (adminOnly && !user.isStaff) {
+  if (adminOnly && !Number(user.isStaff)) {
     json(req, res, 403, { error: "Administrator privileges required." });
     return null;
   }
   return user;
 }
 
-function scopedWebsiteIds(db, user) {
-  if (user.isStaff) return db.prepare("SELECT id FROM websites").all().map((r) => r.id);
-  return db.prepare("SELECT id FROM websites WHERE ownerId = ?").all(user.id).map((r) => r.id);
+async function scopedWebsiteIds(db, user) {
+  if (Number(user.isStaff)) {
+    return (await db.all(`SELECT "id" FROM "websites"`)).map((r) => Number(r.id));
+  }
+  return (await db.all(`SELECT "id" FROM "websites" WHERE "ownerId" = ?`, user.id)).map((r) => Number(r.id));
 }
 
 function canAccessWebsite(user, website) {
-  return !!(user && website && (user.isStaff || website.ownerId === user.id));
+  return !!(user && website && (Number(user.isStaff) || Number(website.ownerId) === Number(user.id)));
 }
 
 function parseCsvLine(line) {
@@ -177,11 +185,11 @@ function parseCsvLine(line) {
   return out;
 }
 
-function buildLiveStats(db, user, websiteId = null) {
-  expireTimedBlocks();
-  const websites = (user.isStaff
-    ? db.prepare("SELECT * FROM websites ORDER BY id DESC").all()
-    : db.prepare("SELECT * FROM websites WHERE ownerId = ? ORDER BY id DESC").all(user.id)
+async function buildLiveStats(db, user, websiteId = null) {
+  await expireTimedBlocks();
+  const websites = (Number(user.isStaff)
+    ? await db.all(`SELECT * FROM "websites" ORDER BY "id" DESC`)
+    : await db.all(`SELECT * FROM "websites" WHERE "ownerId" = ? ORDER BY "id" DESC`, user.id)
   ).map(hydrateWebsite);
 
   const selected = websiteId ? websites.find((w) => w.id === Number(websiteId)) || null : null;
@@ -201,7 +209,7 @@ function buildLiveStats(db, user, websiteId = null) {
     threat_condition: "STANDBY",
     recent_logs: [],
   };
-  if (!ids.length && !user.isStaff) return emptyStats;
+  if (!ids.length && !Number(user.isStaff)) return emptyStats;
 
   const now = Date.now();
   const ts1m = new Date(now - MIN).toISOString();
@@ -209,18 +217,18 @@ function buildLiveStats(db, user, websiteId = null) {
   const ts1h = new Date(now - 60 * MIN).toISOString();
 
   const whereSite = selected
-    ? `websiteId = ${selected.id}`
-    : user.isStaff
+    ? `"websiteId" = ${Number(selected.id)}`
+    : Number(user.isStaff)
       ? "1=1"
-      : `websiteId IN (${ids.join(",")})`;
+      : `"websiteId" IN (${ids.map(Number).join(",")})`;
 
-  const req1m = db.prepare(`SELECT COUNT(*) AS c FROM traffic_logs WHERE ${whereSite} AND timestamp >= ?`).get(ts1m).c;
-  const hourRows = db.prepare(`SELECT sourceIp, prediction FROM traffic_logs WHERE ${whereSite} AND timestamp >= ?`).all(ts1h);
-  const recentThreats = db.prepare(`SELECT COUNT(*) AS c FROM traffic_logs WHERE ${whereSite} AND prediction = 'DDoS' AND timestamp >= ?`).get(ts2m).c;
+  const req1m = Number((await db.get(`SELECT COUNT(*) AS c FROM "traffic_logs" WHERE ${whereSite} AND "timestamp" >= ?`, ts1m))?.c || 0);
+  const hourRows = await db.all(`SELECT "sourceIp", "prediction" FROM "traffic_logs" WHERE ${whereSite} AND "timestamp" >= ?`, ts1h);
+  const recentThreats = Number((await db.get(`SELECT COUNT(*) AS c FROM "traffic_logs" WHERE ${whereSite} AND "prediction" = 'DDoS' AND "timestamp" >= ?`, ts2m))?.c || 0);
   const activeUsers = new Set(hourRows.map((r) => r.sourceIp).filter(Boolean)).size;
   const threats = hourRows.filter((r) => r.prediction === "DDoS").length;
-  const blocked = db.prepare(`SELECT COUNT(*) AS c FROM blocked_ips WHERE ${whereSite} AND active = 1`).get().c;
-  const recentLogs = db.prepare(`SELECT * FROM traffic_logs WHERE ${whereSite} ORDER BY id DESC LIMIT 15`).all();
+  const blocked = Number((await db.get(`SELECT COUNT(*) AS c FROM "blocked_ips" WHERE ${whereSite} AND "active" = 1`))?.c || 0);
+  const recentLogs = await db.all(`SELECT * FROM "traffic_logs" WHERE ${whereSite} ORDER BY "id" DESC LIMIT 15`);
 
   const monitoringActive = selected
     ? selected.monitoringEnabled && selected.status === "ACTIVE"
@@ -310,10 +318,12 @@ async function handleApi(req, res, urlObj) {
   // ---------- HEALTH & PUBLIC OVERVIEW ----------
   if (method === "GET" && pathname === "/api/health") {
     const metrics = getMetrics();
+    const runs = await listModelRuns();
     return json(req, res, 200, {
       ok: true,
-      backend: "Node.js + SQLite (WAL)",
-      modelVersion: listModelRuns()[0]?.versionTag || "v2.0.0-base",
+      backend: db.backendLabel,
+      dbEngine: db.isPostgres ? "postgres" : "sqlite",
+      modelVersion: runs[0]?.versionTag || "v2.0.0-base",
       accuracy: metrics.accuracy,
       smtpConfigured: isSmtpConfigured(),
       envJwtSecret: isEnvJwtSecret(),
@@ -325,31 +335,33 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (method === "GET" && pathname === "/api/public/overview") {
-    expireTimedBlocks();
+    await expireTimedBlocks();
     const now = Date.now();
     const ts1m = new Date(now - MIN).toISOString();
     const ts2m = new Date(now - 2 * MIN).toISOString();
     const ts1h = new Date(now - 60 * MIN).toISOString();
     const ts24h = new Date(now - 24 * 60 * MIN).toISOString();
 
-    const websites = db.prepare("SELECT id, name, status, monitoringEnabled, verificationStatus, underAttackMode FROM websites").all();
-    const active = websites.filter((w) => w.monitoringEnabled && w.status === "ACTIVE" && w.verificationStatus === "VERIFIED").length;
-    const underAttack = websites.filter((w) => w.underAttackMode).length;
-    const hourCount = db.prepare("SELECT COUNT(*) AS c FROM traffic_logs WHERE timestamp >= ?").get(ts1h).c;
-    const threats1m = db.prepare("SELECT COUNT(*) AS c FROM traffic_logs WHERE prediction = 'DDoS' AND timestamp >= ?").get(ts1m).c;
-    const recentThreats = db.prepare("SELECT COUNT(*) AS c FROM traffic_logs WHERE prediction = 'DDoS' AND timestamp >= ?").get(ts2m).c;
-    const threatsToday = db.prepare("SELECT COUNT(*) AS c FROM traffic_logs WHERE prediction = 'DDoS' AND timestamp >= ?").get(ts24h).c;
-    const blocked = db.prepare("SELECT COUNT(*) AS c FROM blocked_ips WHERE active = 1").get().c;
-    const events = db.prepare(`
-      SELECT l.id, l.timestamp, l.websiteId, w.name AS websiteName, l.attackType, l.country, l.prediction, l.actionTaken
-      FROM traffic_logs l LEFT JOIN websites w ON w.id = l.websiteId
-      ORDER BY l.id DESC LIMIT 10
-    `).all();
-    const threatArcs = db.prepare(`
-      SELECT country, COUNT(*) AS count FROM traffic_logs
-      WHERE prediction = 'DDoS' AND timestamp >= ?
-      GROUP BY country ORDER BY count DESC LIMIT 8
-    `).all(ts1h).map((r) => ({ country: r.country, count: r.count, ...(COUNTRY_COORDS[r.country] || COUNTRY_COORDS.Global) }));
+    const websites = await db.all(
+      `SELECT "id", "name", "status", "monitoringEnabled", "verificationStatus", "underAttackMode" FROM "websites"`
+    );
+    const active = websites.filter((w) => Number(w.monitoringEnabled) && w.status === "ACTIVE" && w.verificationStatus === "VERIFIED").length;
+    const underAttack = websites.filter((w) => Number(w.underAttackMode)).length;
+    const hourCount = Number((await db.get(`SELECT COUNT(*) AS c FROM "traffic_logs" WHERE "timestamp" >= ?`, ts1h))?.c || 0);
+    const threats1m = Number((await db.get(`SELECT COUNT(*) AS c FROM "traffic_logs" WHERE "prediction" = 'DDoS' AND "timestamp" >= ?`, ts1m))?.c || 0);
+    const recentThreats = Number((await db.get(`SELECT COUNT(*) AS c FROM "traffic_logs" WHERE "prediction" = 'DDoS' AND "timestamp" >= ?`, ts2m))?.c || 0);
+    const threatsToday = Number((await db.get(`SELECT COUNT(*) AS c FROM "traffic_logs" WHERE "prediction" = 'DDoS' AND "timestamp" >= ?`, ts24h))?.c || 0);
+    const blocked = Number((await db.get(`SELECT COUNT(*) AS c FROM "blocked_ips" WHERE "active" = 1`))?.c || 0);
+    const events = await db.all(`
+      SELECT l."id", l."timestamp", l."websiteId", w."name" AS "websiteName", l."attackType", l."country", l."prediction", l."actionTaken"
+      FROM "traffic_logs" l LEFT JOIN "websites" w ON w."id" = l."websiteId"
+      ORDER BY l."id" DESC LIMIT 10
+    `);
+    const threatArcs = (await db.all(`
+      SELECT "country", COUNT(*) AS count FROM "traffic_logs"
+      WHERE "prediction" = 'DDoS' AND "timestamp" >= ?
+      GROUP BY "country" ORDER BY count DESC LIMIT 8
+    `, ts1h)).map((r) => ({ country: r.country, count: Number(r.count || 0), ...(COUNTRY_COORDS[r.country] || COUNTRY_COORDS.Global) }));
 
     const cond = recentThreats > 0 || underAttack > 0 ? "THREAT" : active > 0 ? "NORMAL" : "STANDBY";
     return json(req, res, 200, {
@@ -369,7 +381,7 @@ async function handleApi(req, res, urlObj) {
 
   // ---------- SSE STREAM ----------
   if (method === "GET" && pathname === "/api/stream") {
-    const user = getAuthUser(req, urlObj);
+    const user = await getAuthUser(req, urlObj);
     if (!user) return json(req, res, 401, { error: "Unauthorized stream" });
     securityHeaders(req, res);
     res.writeHead(200, {
@@ -377,7 +389,7 @@ async function handleApi(req, res, urlObj) {
       "Cache-Control": "no-cache",
       Connection: "keep-alive",
     });
-    const remove = addSseClient(res, user);
+    const remove = addSseClient(res, sanitizeUser(user));
     const keepAlive = setInterval(() => {
       try { res.write(": keepalive\n\n"); } catch { /* ignore */ }
     }, 15000);
@@ -390,11 +402,11 @@ async function handleApi(req, res, urlObj) {
 
   // ---------- INITIAL SETUP & AUTH ----------
   if (method === "GET" && pathname === "/api/auth/setup-status") {
-    return json(req, res, 200, { needsSetup: needsInitialSetup() });
+    return json(req, res, 200, { needsSetup: await needsInitialSetup() });
   }
 
   if (method === "POST" && pathname === "/api/auth/setup") {
-    if (!needsInitialSetup()) {
+    if (!(await needsInitialSetup())) {
       return json(req, res, 403, { error: "Administrator setup has already been completed." });
     }
     const body = await readBody(req);
@@ -408,13 +420,17 @@ async function handleApi(req, res, urlObj) {
       return json(req, res, 400, { error: "Administrator password must be at least 10 characters." });
     }
     const now = new Date().toISOString();
-    const info = db.prepare(`
-      INSERT INTO users (username, email, passwordHash, isStaff, isActive, dateJoined)
-      VALUES (?, ?, ?, 1, 1, ?)
-    `).run(name, email, hashPassword(password), now);
-    const u = db.prepare("SELECT * FROM users WHERE id = ?").get(info.lastInsertRowid);
-    writeAudit(u.id, "INITIAL_ADMIN_CREATED", u.username, extractClientIp(req));
-    return json(req, res, 201, { token: signToken(u), user: sanitizeUser(u) });
+    const info = await db.run(
+      `INSERT INTO "users" ("username", "email", "passwordHash", "isStaff", "isActive", "dateJoined")
+       VALUES (?, ?, ?, 1, 1, ?)`,
+      name,
+      email,
+      hashPassword(password),
+      now
+    );
+    const u = sanitizeUser(await db.get(`SELECT * FROM "users" WHERE "id" = ?`, info.lastInsertRowid));
+    await writeAudit(u.id, "INITIAL_ADMIN_CREATED", u.username, extractClientIp(req));
+    return json(req, res, 201, { token: signToken(u), user: u });
   }
 
   if (method === "POST" && pathname === "/api/auth/login") {
@@ -425,13 +441,14 @@ async function handleApi(req, res, urlObj) {
     const body = await readBody(req);
     const username = String(body.username || "").trim();
     const password = String(body.password || "");
-    const u = db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE").get(username);
-    if (!u || !u.isActive || !verifyPassword(password, u.passwordHash)) {
-      writeAudit(null, "LOGIN_FAILED", username, clientIp);
+    const u = await db.get(`SELECT * FROM "users" WHERE LOWER("username") = LOWER(?)`, username);
+    if (!u || !Number(u.isActive) || !verifyPassword(password, u.passwordHash)) {
+      await writeAudit(null, "LOGIN_FAILED", username, clientIp);
       return json(req, res, 401, { error: "Invalid username or password." });
     }
-    writeAudit(u.id, "LOGIN", u.username, clientIp);
-    return json(req, res, 200, { token: signToken(u), user: sanitizeUser(u) });
+    const clean = sanitizeUser(u);
+    await writeAudit(clean.id, "LOGIN", clean.username, clientIp);
+    return json(req, res, 200, { token: signToken(clean), user: clean });
   }
 
   if (method === "POST" && pathname === "/api/auth/register") {
@@ -449,17 +466,21 @@ async function handleApi(req, res, urlObj) {
     if (password.length < 8) {
       return json(req, res, 400, { error: "Password must contain at least 8 characters." });
     }
-    if (db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").get(name)) {
+    if (await db.get(`SELECT "id" FROM "users" WHERE LOWER("username") = LOWER(?)`, name)) {
       return json(req, res, 409, { error: "A user with that username already exists." });
     }
     const now = new Date().toISOString();
-    const info = db.prepare(`
-      INSERT INTO users (username, email, passwordHash, isStaff, isActive, dateJoined)
-      VALUES (?, ?, ?, 0, 1, ?)
-    `).run(name, email, hashPassword(password), now);
-    const u = db.prepare("SELECT * FROM users WHERE id = ?").get(info.lastInsertRowid);
-    writeAudit(u.id, "REGISTER", u.username, clientIp);
-    return json(req, res, 201, { token: signToken(u), user: sanitizeUser(u) });
+    const info = await db.run(
+      `INSERT INTO "users" ("username", "email", "passwordHash", "isStaff", "isActive", "dateJoined")
+       VALUES (?, ?, ?, 0, 1, ?)`,
+      name,
+      email,
+      hashPassword(password),
+      now
+    );
+    const u = sanitizeUser(await db.get(`SELECT * FROM "users" WHERE "id" = ?`, info.lastInsertRowid));
+    await writeAudit(u.id, "REGISTER", u.username, clientIp);
+    return json(req, res, 201, { token: signToken(u), user: u });
   }
 
   if (method === "POST" && pathname === "/api/auth/google") {
@@ -484,69 +505,82 @@ async function handleApi(req, res, urlObj) {
 
     const googleSub = String(payload.sub);
     const email = String(payload.email).trim().toLowerCase();
-    let u = db.prepare("SELECT * FROM users WHERE googleSub = ?").get(googleSub);
+    let u = await db.get(`SELECT * FROM "users" WHERE "googleSub" = ?`, googleSub);
     if (!u) {
       // Link only by Google's verified email; existing administrator roles remain unchanged.
-      u = db.prepare("SELECT * FROM users WHERE lower(email) = ? ORDER BY isStaff DESC, id ASC LIMIT 1").get(email);
+      u = await db.get(`SELECT * FROM "users" WHERE LOWER("email") = ? ORDER BY "isStaff" DESC, "id" ASC LIMIT 1`, email);
       if (u) {
         if (u.googleSub && u.googleSub !== googleSub) {
           return json(req, res, 409, { error: "This email is already linked to a different Google account." });
         }
-        db.prepare("UPDATE users SET googleSub = ? WHERE id = ?").run(googleSub, u.id);
-        u = db.prepare("SELECT * FROM users WHERE id = ?").get(u.id);
+        await db.run(`UPDATE "users" SET "googleSub" = ? WHERE "id" = ?`, googleSub, u.id);
+        u = await db.get(`SELECT * FROM "users" WHERE "id" = ?`, u.id);
       } else {
         const base = String(payload.name || email.split("@")[0] || "google-user")
           .normalize("NFKD").replace(/[^a-zA-Z0-9_.@+-]/g, "").slice(0, 120) || "google-user";
         let username = base;
-        while (db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").get(username)) {
+        while (await db.get(`SELECT "id" FROM "users" WHERE LOWER("username") = LOWER(?)`, username)) {
           username = `${base.slice(0, 140)}_${randomHex(3)}`;
         }
-        const info = db.prepare(`
-          INSERT INTO users (username, email, passwordHash, isStaff, isActive, dateJoined, googleSub)
-          VALUES (?, ?, ?, 0, 1, ?, ?)
-        `).run(username, email, hashPassword(randomHex(32)), new Date().toISOString(), googleSub);
-        u = db.prepare("SELECT * FROM users WHERE id = ?").get(info.lastInsertRowid);
-        writeAudit(u.id, "GOOGLE_REGISTER", u.username, clientIp);
+        const info = await db.run(
+          `INSERT INTO "users" ("username", "email", "passwordHash", "isStaff", "isActive", "dateJoined", "googleSub")
+           VALUES (?, ?, ?, 0, 1, ?, ?)`,
+          username,
+          email,
+          hashPassword(randomHex(32)),
+          new Date().toISOString(),
+          googleSub
+        );
+        u = await db.get(`SELECT * FROM "users" WHERE "id" = ?`, info.lastInsertRowid);
+        await writeAudit(u.id, "GOOGLE_REGISTER", u.username, clientIp);
       }
     }
-    if (!u || !u.isActive) return json(req, res, 403, { error: "This trafiQ account is disabled. Contact an administrator." });
-    writeAudit(u.id, "GOOGLE_LOGIN", u.username, clientIp);
-    return json(req, res, 200, { token: signToken(u), user: sanitizeUser(u) });
+    if (!u || !Number(u.isActive)) return json(req, res, 403, { error: "This trafiQ account is disabled. Contact an administrator." });
+    const clean = sanitizeUser(u);
+    await writeAudit(clean.id, "GOOGLE_LOGIN", clean.username, clientIp);
+    return json(req, res, 200, { token: signToken(clean), user: clean });
   }
 
   if (method === "GET" && pathname === "/api/auth/me") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, res, urlObj);
     if (!user) return;
-    return json(req, res, 200, { user: sanitizeUser(user), token: signToken(user) });
+    const clean = sanitizeUser(user);
+    return json(req, res, 200, { user: clean, token: signToken(clean) });
   }
 
   if (method === "PUT" && pathname === "/api/auth/profile") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, res, urlObj);
     if (!user) return;
     const body = await readBody(req);
     const username = String(body.username ?? user.username).trim();
     const email = String(body.email ?? user.email).trim();
     const webhookUrl = String(body.webhookUrl ?? user.webhookUrl).trim();
-    const webhookEnabled = body.webhookEnabled !== undefined ? (body.webhookEnabled ? 1 : 0) : user.webhookEnabled;
+    const webhookEnabled = body.webhookEnabled !== undefined ? (body.webhookEnabled ? 1 : 0) : Number(user.webhookEnabled);
     if (!/^[A-Za-z0-9_.-]{3,24}$/.test(username)) {
       return json(req, res, 400, { error: "Username must be 3–24 characters and use only letters, numbers, dots, underscores or hyphens." });
     }
-    const existingUsername = db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id <> ?").get(username, user.id);
+    const existingUsername = await db.get(`SELECT "id" FROM "users" WHERE LOWER("username") = LOWER(?) AND "id" <> ?`, username, user.id);
     if (existingUsername) {
       return json(req, res, 409, { error: "That username is already in use. Choose another one." });
     }
     if (webhookUrl && !/^https?:\/\//i.test(webhookUrl)) {
       return json(req, res, 400, { error: "Webhook URL must start with http:// or https://" });
     }
-    db.prepare("UPDATE users SET username = ?, email = ?, webhookUrl = ?, webhookEnabled = ? WHERE id = ?")
-      .run(username, email, webhookUrl, webhookEnabled, user.id);
-    writeAudit(user.id, "PROFILE_UPDATED", `username=${username}; email=${email}`);
-    const updated = db.prepare("SELECT * FROM users WHERE id = ?").get(user.id);
+    await db.run(
+      `UPDATE "users" SET "username" = ?, "email" = ?, "webhookUrl" = ?, "webhookEnabled" = ? WHERE "id" = ?`,
+      username,
+      email,
+      webhookUrl,
+      webhookEnabled,
+      user.id
+    );
+    await writeAudit(user.id, "PROFILE_UPDATED", `username=${username}; email=${email}`);
+    const updated = await db.get(`SELECT * FROM "users" WHERE "id" = ?`, user.id);
     return json(req, res, 200, { user: sanitizeUser(updated) });
   }
 
   if (method === "POST" && pathname === "/api/auth/password") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, res, urlObj);
     if (!user) return;
     const body = await readBody(req);
     if (!verifyPassword(body.currentPassword || "", user.passwordHash)) {
@@ -555,53 +589,62 @@ async function handleApi(req, res, urlObj) {
     if (String(body.newPassword || "").length < 8) {
       return json(req, res, 400, { error: "New password must be at least 8 characters." });
     }
-    db.prepare("UPDATE users SET passwordHash = ? WHERE id = ?").run(hashPassword(body.newPassword), user.id);
-    writeAudit(user.id, "PASSWORD_CHANGED", user.username);
+    await db.run(`UPDATE "users" SET "passwordHash" = ? WHERE "id" = ?`, hashPassword(body.newPassword), user.id);
+    await writeAudit(user.id, "PASSWORD_CHANGED", user.username);
     return json(req, res, 200, { ok: true });
   }
 
   if (method === "GET" && pathname === "/api/auth/api-keys") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, res, urlObj);
     if (!user) return;
-    const keys = db.prepare("SELECT id, name, prefix, lastUsedAt, createdAt FROM api_keys WHERE userId = ? ORDER BY id DESC").all(user.id);
+    const keys = await db.all(
+      `SELECT "id", "name", "prefix", "lastUsedAt", "createdAt" FROM "api_keys" WHERE "userId" = ? ORDER BY "id" DESC`,
+      user.id
+    );
     return json(req, res, 200, { keys });
   }
 
   if (method === "POST" && pathname === "/api/auth/api-keys") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, res, urlObj);
     if (!user) return;
     const body = await readBody(req);
     const name = String(body.name || "Edge Integration Key").trim().slice(0, 80);
     const rawKey = `tq_${randomHex(20)}`;
     const prefix = rawKey.slice(0, 11);
     const now = new Date().toISOString();
-    const info = db.prepare("INSERT INTO api_keys (userId, name, prefix, keyHash, createdAt) VALUES (?, ?, ?, ?, ?)")
-      .run(user.id, name, prefix, hashApiKey(rawKey), now);
-    writeAudit(user.id, "API_KEY_CREATED", name);
+    const info = await db.run(
+      `INSERT INTO "api_keys" ("userId", "name", "prefix", "keyHash", "createdAt") VALUES (?, ?, ?, ?, ?)`,
+      user.id,
+      name,
+      prefix,
+      hashApiKey(rawKey),
+      now
+    );
+    await writeAudit(user.id, "API_KEY_CREATED", name);
     return json(req, res, 201, { id: info.lastInsertRowid, name, prefix, rawKey, createdAt: now });
   }
 
   if (method === "DELETE" && pathname.startsWith("/api/auth/api-keys/")) {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, res, urlObj);
     if (!user) return;
     const id = Number(pathname.split("/").pop());
-    db.prepare("DELETE FROM api_keys WHERE id = ? AND userId = ?").run(id, user.id);
+    await db.run(`DELETE FROM "api_keys" WHERE "id" = ? AND "userId" = ?`, id, user.id);
     return json(req, res, 200, { ok: true });
   }
 
   // ---------- WEBSITES (ZONES) ----------
   if (method === "GET" && pathname === "/api/websites") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, res, urlObj);
     if (!user) return;
-    const rows = (user.isStaff
-      ? db.prepare("SELECT * FROM websites ORDER BY id DESC").all()
-      : db.prepare("SELECT * FROM websites WHERE ownerId = ? ORDER BY id DESC").all(user.id)
+    const rows = (Number(user.isStaff)
+      ? await db.all(`SELECT * FROM "websites" ORDER BY "id" DESC`)
+      : await db.all(`SELECT * FROM "websites" WHERE "ownerId" = ? ORDER BY "id" DESC`, user.id)
     ).map(hydrateWebsite);
     return json(req, res, 200, { websites: rows });
   }
 
   if (method === "POST" && pathname === "/api/websites") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, res, urlObj);
     if (!user) return;
     const body = await readBody(req);
     const name = String(body.name || "").trim();
@@ -611,22 +654,29 @@ async function handleApi(req, res, urlObj) {
     urlStr = urlStr.replace(/\/+$/, "");
     const now = new Date().toISOString();
     const token = randomHex(24);
-    const info = db.prepare(`
-      INSERT INTO websites (ownerId, name, url, description, verificationToken, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(user.id, name, urlStr, String(body.description || ""), token, now, now);
-    const website = hydrateWebsite(db.prepare("SELECT * FROM websites WHERE id = ?").get(info.lastInsertRowid));
-    writeAudit(user.id, "WEBSITE_ADDED", website.name);
+    const info = await db.run(
+      `INSERT INTO "websites" ("ownerId", "name", "url", "description", "verificationToken", "createdAt", "updatedAt")
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      user.id,
+      name,
+      urlStr,
+      String(body.description || ""),
+      token,
+      now,
+      now
+    );
+    const website = hydrateWebsite(await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, info.lastInsertRowid));
+    await writeAudit(user.id, "WEBSITE_ADDED", website.name);
     return json(req, res, 201, { website });
   }
 
   const siteMatch = pathname.match(/^\/api\/websites\/(\d+)(\/[a-z-]+)?$/);
   if (siteMatch) {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, res, urlObj);
     if (!user) return;
     const siteId = Number(siteMatch[1]);
     const action = siteMatch[2] || "";
-    const site = db.prepare("SELECT * FROM websites WHERE id = ?").get(siteId);
+    const site = await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, siteId);
     if (!site) return json(req, res, 404, { error: "Website not found." });
     if (!canAccessWebsite(user, site)) return json(req, res, 403, { error: "Forbidden." });
 
@@ -645,43 +695,48 @@ async function handleApi(req, res, urlObj) {
       const params = [];
       for (const k of allowed) {
         if (body[k] === undefined) continue;
-        updates.push(`${k} = ?`);
+        updates.push(`"${k}" = ?`);
         params.push(typeof body[k] === "boolean" ? (body[k] ? 1 : 0) : body[k]);
       }
       if (body.cloudflareToken && String(body.cloudflareToken).trim()) {
-        updates.push("cloudflareToken = ?");
+        updates.push(`"cloudflareToken" = ?`);
         params.push(String(body.cloudflareToken).trim());
       }
       if (updates.length) {
-        updates.push("updatedAt = ?");
+        updates.push(`"updatedAt" = ?`);
         params.push(new Date().toISOString(), siteId);
-        db.prepare(`UPDATE websites SET ${updates.join(", ")} WHERE id = ?`).run(...params);
-        writeAudit(user.id, body.auditAction || "WEBSITE_UPDATED", body.auditDetails || site.name);
+        await db.run(`UPDATE "websites" SET ${updates.join(", ")} WHERE "id" = ?`, ...params);
+        await writeAudit(user.id, body.auditAction || "WEBSITE_UPDATED", body.auditDetails || site.name);
       }
-      return json(req, res, 200, { website: hydrateWebsite(db.prepare("SELECT * FROM websites WHERE id = ?").get(siteId)) });
+      return json(req, res, 200, { website: hydrateWebsite(await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, siteId)) });
     }
 
     if (method === "DELETE" && !action) {
-      db.prepare("DELETE FROM websites WHERE id = ?").run(siteId);
-      writeAudit(user.id, "WEBSITE_DELETED", site.name);
+      await db.run(`DELETE FROM "websites" WHERE "id" = ?`, siteId);
+      await writeAudit(user.id, "WEBSITE_DELETED", site.name);
       return json(req, res, 200, { ok: true });
     }
 
     if (method === "POST" && action === "/verify") {
       const [ok, message] = await verifyWebsiteOwnershipServer(site);
       if (ok) {
-        db.prepare("UPDATE websites SET verificationStatus = 'VERIFIED', updatedAt = ? WHERE id = ?").run(new Date().toISOString(), siteId);
-        writeAudit(user.id, "WEBSITE_VERIFIED", site.name);
+        await db.run(`UPDATE "websites" SET "verificationStatus" = 'VERIFIED', "updatedAt" = ? WHERE "id" = ?`, new Date().toISOString(), siteId);
+        await writeAudit(user.id, "WEBSITE_VERIFIED", site.name);
       }
-      return json(req, res, 200, { ok, message, website: hydrateWebsite(db.prepare("SELECT * FROM websites WHERE id = ?").get(siteId)) });
+      return json(req, res, 200, { ok, message, website: hydrateWebsite(await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, siteId)) });
     }
 
     if (method === "POST" && action === "/probe") {
       const probe = await probeWebsiteHealth(site);
-      db.prepare("UPDATE websites SET lastHealthStatus = ?, lastLatencyMs = ?, lastCheckedAt = ? WHERE id = ?")
-        .run(probe.statusLabel, probe.latencyMs, probe.checkedAt, siteId);
-      writeAudit(user.id, "ORIGIN_HEALTH_PROBED", `${site.name}: ${probe.statusLabel} (${probe.latencyMs}ms)`);
-      return json(req, res, 200, { probe, website: hydrateWebsite(db.prepare("SELECT * FROM websites WHERE id = ?").get(siteId)) });
+      await db.run(
+        `UPDATE "websites" SET "lastHealthStatus" = ?, "lastLatencyMs" = ?, "lastCheckedAt" = ? WHERE "id" = ?`,
+        probe.statusLabel,
+        probe.latencyMs,
+        probe.checkedAt,
+        siteId
+      );
+      await writeAudit(user.id, "ORIGIN_HEALTH_PROBED", `${site.name}: ${probe.statusLabel} (${probe.latencyMs}ms)`);
+      return json(req, res, 200, { probe, website: hydrateWebsite(await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, siteId)) });
     }
 
     if (method === "POST" && action === "/test-alert") {
@@ -695,7 +750,7 @@ async function handleApi(req, res, urlObj) {
         const zoneId = String(body.cloudflareZoneId || site.cloudflareZoneId || "").trim();
         const apiToken = String(body.cloudflareToken || site.cloudflareToken || "").trim();
         const cfZone = await testCloudflareZone(zoneId, apiToken);
-        writeAudit(user.id, "CF_CONNECTION_VERIFIED", `${site.name} -> ${cfZone.name} (${cfZone.status})`);
+        await writeAudit(user.id, "CF_CONNECTION_VERIFIED", `${site.name} -> ${cfZone.name} (${cfZone.status})`);
         return json(req, res, 200, { ok: true, zone: cfZone, message: `Connected to Cloudflare zone "${cfZone.name}" (${cfZone.status}).` });
       } catch (err) {
         return json(req, res, 400, { ok: false, error: err.message });
@@ -705,18 +760,18 @@ async function handleApi(req, res, urlObj) {
 
   // ---------- LIVE STATS & ANALYTICS ----------
   if (method === "GET" && pathname === "/api/stats/live") {
-    const user = requireAuth(req, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
     const websiteId = urlObj.searchParams.get("websiteId");
-    return json(req, res, 200, buildLiveStats(db, user, websiteId));
+    return json(req, res, 200, await buildLiveStats(db, user, websiteId));
   }
 
   const analyticsMatch = pathname.match(/^\/api\/analytics\/(\d+)$/);
   if (method === "GET" && analyticsMatch) {
-    const user = requireAuth(req, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
     const siteId = Number(analyticsMatch[1]);
-    const site = db.prepare("SELECT * FROM websites WHERE id = ?").get(siteId);
+    const site = await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, siteId);
     if (!site || !canAccessWebsite(user, site)) return json(req, res, 404, { error: "Website not found." });
 
     const ranges = { "1h": 3600e3, "6h": 6 * 3600e3, "24h": 86400e3, "7d": 7 * 86400e3, "30d": 30 * 86400e3 };
@@ -724,10 +779,10 @@ async function handleApi(req, res, urlObj) {
     const spanMs = ranges[rangeKey] || ranges["24h"];
     const sinceIso = new Date(Date.now() - spanMs).toISOString();
 
-    const rows = db.prepare("SELECT * FROM traffic_logs WHERE websiteId = ? AND timestamp >= ? ORDER BY timestamp ASC").all(siteId, sinceIso);
+    const rows = await db.all(`SELECT * FROM "traffic_logs" WHERE "websiteId" = ? AND "timestamp" >= ? ORDER BY "timestamp" ASC`, siteId, sinceIso);
     const total = rows.length;
     const malicious = rows.filter((r) => r.prediction === "DDoS").length;
-    const blocked = db.prepare("SELECT COUNT(*) AS c FROM blocked_ips WHERE websiteId = ? AND active = 1").get(siteId).c;
+    const blocked = Number((await db.get(`SELECT COUNT(*) AS c FROM "blocked_ips" WHERE "websiteId" = ? AND "active" = 1`, siteId))?.c || 0);
 
     const bucketsCount = 16;
     const startTs = Date.now() - spanMs;
@@ -764,41 +819,41 @@ async function handleApi(req, res, urlObj) {
       protocols: tally((r) => r.protocol),
       topIps: tally((r) => (r.prediction === "DDoS" ? r.sourceIp : null)),
       topPaths: tally((r) => r.requestPath),
-      live: buildLiveStats(db, user, siteId),
+      live: await buildLiveStats(db, user, siteId),
     });
   }
 
   // ---------- TRAFFIC LOGS & FEEDBACK ----------
   if (method === "GET" && pathname === "/api/logs") {
-    const user = requireAuth(req, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
     const limit = Math.min(Number(urlObj.searchParams.get("limit")) || 300, 1000);
     const verdict = urlObj.searchParams.get("verdict") || "";
     const search = (urlObj.searchParams.get("search") || "").trim().toLowerCase();
     const websiteId = urlObj.searchParams.get("websiteId");
-    const ids = scopedWebsiteIds(db, user);
-    if (!ids.length && !user.isStaff) return json(req, res, 200, { logs: [] });
+    const ids = await scopedWebsiteIds(db, user);
+    if (!ids.length && !Number(user.isStaff)) return json(req, res, 200, { logs: [] });
 
     const whereParts = [];
     const params = [];
     if (websiteId) {
-      whereParts.push("l.websiteId = ?");
+      whereParts.push(`l."websiteId" = ?`);
       params.push(Number(websiteId));
-    } else if (!user.isStaff) {
-      whereParts.push(`l.websiteId IN (${ids.join(",")})`);
+    } else if (!Number(user.isStaff)) {
+      whereParts.push(`l."websiteId" IN (${ids.map(Number).join(",")})`);
     }
-    if (verdict === "MALICIOUS") whereParts.push("l.prediction = 'DDoS'");
-    else if (verdict === "NORMAL") whereParts.push("l.prediction = 'Normal'");
+    if (verdict === "MALICIOUS") whereParts.push(`l."prediction" = 'DDoS'`);
+    else if (verdict === "NORMAL") whereParts.push(`l."prediction" = 'Normal'`);
 
     const whereSql = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";
-    let logs = db.prepare(`
-      SELECT l.*, w.name AS websiteName, u.username AS ownerUsername
-      FROM traffic_logs l
-      LEFT JOIN websites w ON w.id = l.websiteId
-      LEFT JOIN users u ON u.id = w.ownerId
+    let logs = await db.all(`
+      SELECT l.*, w."name" AS "websiteName", u."username" AS "ownerUsername"
+      FROM "traffic_logs" l
+      LEFT JOIN "websites" w ON w."id" = l."websiteId"
+      LEFT JOIN "users" u ON u."id" = w."ownerId"
       ${whereSql}
-      ORDER BY l.id DESC LIMIT ?
-    `).all(...params, limit);
+      ORDER BY l."id" DESC LIMIT ?
+    `, ...params, limit);
 
     if (search) {
       logs = logs.filter((l) =>
@@ -811,116 +866,136 @@ async function handleApi(req, res, urlObj) {
 
   const fbMatch = pathname.match(/^\/api\/logs\/(\d+)\/feedback$/);
   if (method === "POST" && fbMatch) {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
     const logId = Number(fbMatch[1]);
-    const log = db.prepare("SELECT * FROM traffic_logs WHERE id = ?").get(logId);
+    const log = await db.get(`SELECT * FROM "traffic_logs" WHERE "id" = ?`, logId);
     if (!log) return json(req, res, 404, { error: "Traffic log not found." });
     const body = await readBody(req);
     const correctedLabel = String(body.correctedLabel || "Normal");
     const correctedVector = String(body.correctedVector || (correctedLabel === "DDoS" ? "HTTP_Flood" : "Normal"));
     if (!log.featuresJson) return json(req, res, 400, { error: "No feature vector stored on this log." });
 
-    db.prepare("UPDATE traffic_logs SET feedbackLabel = ? WHERE id = ?").run(correctedLabel, logId);
-    db.prepare(`
-      INSERT INTO ml_feedback (logId, userId, originalPrediction, correctedLabel, correctedVector, featuresJson, createdAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(logId, user.id, log.prediction, correctedLabel, correctedVector, log.featuresJson, new Date().toISOString());
-    writeAudit(user.id, "ML_FEEDBACK_ADDED", `Log #${logId}: ${log.prediction} -> ${correctedLabel}`);
+    await db.run(`UPDATE "traffic_logs" SET "feedbackLabel" = ? WHERE "id" = ?`, correctedLabel, logId);
+    await db.run(
+      `INSERT INTO "ml_feedback" ("logId", "userId", "originalPrediction", "correctedLabel", "correctedVector", "featuresJson", "createdAt")
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      logId,
+      user.id,
+      log.prediction,
+      correctedLabel,
+      correctedVector,
+      log.featuresJson,
+      new Date().toISOString()
+    );
+    await writeAudit(user.id, "ML_FEEDBACK_ADDED", `Log #${logId}: ${log.prediction} -> ${correctedLabel}`);
     return json(req, res, 200, { ok: true, message: "Feedback recorded for Active Learning retraining." });
   }
 
   // ---------- WAF RULES ----------
   if (method === "GET" && pathname === "/api/waf-rules") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
-    const ids = scopedWebsiteIds(db, user);
-    if (!ids.length && !user.isStaff) return json(req, res, 200, { rules: [] });
-    const rules = user.isStaff
-      ? db.prepare("SELECT * FROM waf_rules ORDER BY id DESC").all()
-      : db.prepare(`SELECT * FROM waf_rules WHERE websiteId IN (${ids.join(",")}) ORDER BY id DESC`).all();
-    return json(req, res, 200, { rules: rules.map((r) => ({ ...r, enabled: !!r.enabled })) });
+    const ids = await scopedWebsiteIds(db, user);
+    if (!ids.length && !Number(user.isStaff)) return json(req, res, 200, { rules: [] });
+    const rules = Number(user.isStaff)
+      ? await db.all(`SELECT * FROM "waf_rules" ORDER BY "id" DESC`)
+      : await db.all(`SELECT * FROM "waf_rules" WHERE "websiteId" IN (${ids.map(Number).join(",")}) ORDER BY "id" DESC`);
+    return json(req, res, 200, { rules: rules.map((r) => ({ ...r, enabled: !!Number(r.enabled) })) });
   }
 
   if (method === "POST" && pathname === "/api/waf-rules") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
     const body = await readBody(req);
-    const site = db.prepare("SELECT * FROM websites WHERE id = ?").get(Number(body.websiteId));
+    const site = await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, Number(body.websiteId));
     if (!site || !canAccessWebsite(user, site)) return json(req, res, 403, { error: "Invalid website." });
     if (body.ruleType === "IP_BLOCK" && !validateIpOrCidr(body.targetValue)) {
       return json(req, res, 400, { error: "IP / CIDR block target must be a valid IPv4/IPv6 or CIDR (e.g. 185.10.0.0/16)." });
     }
     const now = new Date().toISOString();
-    const info = db.prepare(`
-      INSERT INTO waf_rules (websiteId, name, ruleType, targetValue, action, hits, enabled, createdById, createdAt)
-      VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?)
-    `).run(site.id, String(body.name || "").trim(), body.ruleType, String(body.targetValue || "").trim(), body.action, user.id, now);
-    writeAudit(user.id, "WAF_RULE_CREATED", String(body.name || ""));
-    const rule = db.prepare("SELECT * FROM waf_rules WHERE id = ?").get(info.lastInsertRowid);
-    return json(req, res, 201, { rule: { ...rule, enabled: !!rule.enabled } });
+    const info = await db.run(
+      `INSERT INTO "waf_rules" ("websiteId", "name", "ruleType", "targetValue", "action", "hits", "enabled", "createdById", "createdAt")
+       VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?)`,
+      site.id,
+      String(body.name || "").trim(),
+      body.ruleType,
+      String(body.targetValue || "").trim(),
+      body.action,
+      user.id,
+      now
+    );
+    await writeAudit(user.id, "WAF_RULE_CREATED", String(body.name || ""));
+    const rule = await db.get(`SELECT * FROM "waf_rules" WHERE "id" = ?`, info.lastInsertRowid);
+    return json(req, res, 201, { rule: { ...rule, enabled: !!Number(rule.enabled) } });
   }
 
   const wafMatch = pathname.match(/^\/api\/waf-rules\/(\d+)$/);
   if (wafMatch) {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
     const ruleId = Number(wafMatch[1]);
-    const rule = db.prepare("SELECT * FROM waf_rules WHERE id = ?").get(ruleId);
+    const rule = await db.get(`SELECT * FROM "waf_rules" WHERE "id" = ?`, ruleId);
     if (!rule) return json(req, res, 404, { error: "Rule not found." });
-    const site = db.prepare("SELECT * FROM websites WHERE id = ?").get(rule.websiteId);
+    const site = await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, rule.websiteId);
     if (!canAccessWebsite(user, site)) return json(req, res, 403, { error: "Forbidden." });
     if (method === "PATCH") {
       const body = await readBody(req);
-      const next = body.enabled !== undefined ? (body.enabled ? 1 : 0) : (rule.enabled ? 0 : 1);
-      db.prepare("UPDATE waf_rules SET enabled = ? WHERE id = ?").run(next, ruleId);
-      writeAudit(user.id, "WAF_RULE_TOGGLED", rule.name);
+      const next = body.enabled !== undefined ? (body.enabled ? 1 : 0) : (Number(rule.enabled) ? 0 : 1);
+      await db.run(`UPDATE "waf_rules" SET "enabled" = ? WHERE "id" = ?`, next, ruleId);
+      await writeAudit(user.id, "WAF_RULE_TOGGLED", rule.name);
       return json(req, res, 200, { rule: { ...rule, enabled: !!next } });
     }
     if (method === "DELETE") {
-      db.prepare("DELETE FROM waf_rules WHERE id = ?").run(ruleId);
-      writeAudit(user.id, "WAF_RULE_DELETED", rule.name);
+      await db.run(`DELETE FROM "waf_rules" WHERE "id" = ?`, ruleId);
+      await writeAudit(user.id, "WAF_RULE_DELETED", rule.name);
       return json(req, res, 200, { ok: true });
     }
   }
 
   // ---------- BLOCKED IPS ----------
   if (method === "GET" && pathname === "/api/blocked-ips") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
-    expireTimedBlocks();
-    const ids = scopedWebsiteIds(db, user);
-    if (!ids.length && !user.isStaff) return json(req, res, 200, { blocked: [] });
-    const rows = user.isStaff
-      ? db.prepare("SELECT * FROM blocked_ips ORDER BY id DESC").all()
-      : db.prepare(`SELECT * FROM blocked_ips WHERE websiteId IN (${ids.join(",")}) ORDER BY id DESC`).all();
-    return json(req, res, 200, { blocked: rows.map((b) => ({ ...b, active: !!b.active })) });
+    await expireTimedBlocks();
+    const ids = await scopedWebsiteIds(db, user);
+    if (!ids.length && !Number(user.isStaff)) return json(req, res, 200, { blocked: [] });
+    const rows = Number(user.isStaff)
+      ? await db.all(`SELECT * FROM "blocked_ips" ORDER BY "id" DESC`)
+      : await db.all(`SELECT * FROM "blocked_ips" WHERE "websiteId" IN (${ids.map(Number).join(",")}) ORDER BY "id" DESC`);
+    return json(req, res, 200, { blocked: rows.map((b) => ({ ...b, active: !!Number(b.active) })) });
   }
 
   if (method === "POST" && pathname === "/api/blocked-ips") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
     const body = await readBody(req);
-    const site = db.prepare("SELECT * FROM websites WHERE id = ?").get(Number(body.websiteId));
+    const site = await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, Number(body.websiteId));
     if (!site || !canAccessWebsite(user, site)) return json(req, res, 403, { error: "Invalid website." });
     const ip = String(body.ipAddress || "").trim();
     if (!validateIpOrCidr(ip)) return json(req, res, 400, { error: "Invalid IPv4/IPv6 or CIDR address." });
     const ttlMin = Number(body.ttlMinutes) || 0;
     const expiresAt = ttlMin > 0 ? new Date(Date.now() + ttlMin * MIN).toISOString() : null;
     const now = new Date().toISOString();
-    db.prepare(`
-      INSERT INTO blocked_ips (websiteId, ipAddress, reason, active, expiresAt, createdById, createdAt)
-      VALUES (?, ?, ?, 1, ?, ?, ?)
-      ON CONFLICT(websiteId, ipAddress) DO UPDATE SET active = 1, reason = excluded.reason, expiresAt = excluded.expiresAt
-    `).run(site.id, ip, String(body.reason || "Manual firewall block"), expiresAt, user.id, now);
-    writeAudit(user.id, "IP_BLOCKED", ip);
+    await db.run(
+      `INSERT INTO "blocked_ips" ("websiteId", "ipAddress", "reason", "active", "expiresAt", "createdById", "createdAt")
+       VALUES (?, ?, ?, 1, ?, ?, ?)
+       ON CONFLICT("websiteId", "ipAddress") DO UPDATE SET "active" = 1, "reason" = EXCLUDED."reason", "expiresAt" = EXCLUDED."expiresAt"`,
+      site.id,
+      ip,
+      String(body.reason || "Manual firewall block"),
+      expiresAt,
+      user.id,
+      now
+    );
+    await writeAudit(user.id, "IP_BLOCKED", ip);
     let cfRuleId = null;
-    if (site.cloudflareSyncEnabled) {
+    if (Number(site.cloudflareSyncEnabled)) {
       try {
         cfRuleId = await pushCloudflareBlock(site, ip, String(body.reason || "Manual block via trafiQ Ai"));
-        if (cfRuleId) writeAudit(user.id, "CF_FIREWALL_SYNCED", `${ip} -> ${cfRuleId}`);
+        if (cfRuleId) await writeAudit(user.id, "CF_FIREWALL_SYNCED", `${ip} -> ${cfRuleId}`);
       } catch (err) {
-        writeAudit(user.id, "CF_FIREWALL_ERROR", `${ip}: ${err.message}`);
+        await writeAudit(user.id, "CF_FIREWALL_ERROR", `${ip}: ${err.message}`);
       }
     }
     return json(req, res, 201, { ok: true, cfRuleId });
@@ -928,76 +1003,88 @@ async function handleApi(req, res, urlObj) {
 
   const blockMatch = pathname.match(/^\/api\/blocked-ips\/(\d+)$/);
   if (blockMatch) {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
     const bid = Number(blockMatch[1]);
-    const rec = db.prepare("SELECT * FROM blocked_ips WHERE id = ?").get(bid);
+    const rec = await db.get(`SELECT * FROM "blocked_ips" WHERE "id" = ?`, bid);
     if (!rec) return json(req, res, 404, { error: "Record not found." });
-    const site = db.prepare("SELECT * FROM websites WHERE id = ?").get(rec.websiteId);
+    const site = await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, rec.websiteId);
     if (!canAccessWebsite(user, site)) return json(req, res, 403, { error: "Forbidden." });
     if (method === "PATCH") {
-      const next = rec.active ? 0 : 1;
-      db.prepare("UPDATE blocked_ips SET active = ? WHERE id = ?").run(next, bid);
-      if (site.cloudflareSyncEnabled) {
+      const next = Number(rec.active) ? 0 : 1;
+      await db.run(`UPDATE "blocked_ips" SET "active" = ? WHERE "id" = ?`, next, bid);
+      if (Number(site.cloudflareSyncEnabled)) {
         if (next === 0 && rec.cfRuleId) {
           await removeCloudflareBlock(site, rec.cfRuleId).catch(() => {});
-          db.prepare("UPDATE blocked_ips SET cfRuleId = '' WHERE id = ?").run(bid);
+          await db.run(`UPDATE "blocked_ips" SET "cfRuleId" = '' WHERE "id" = ?`, bid);
         } else if (next === 1) {
           await pushCloudflareBlock(site, rec.ipAddress, rec.reason || "Re-blocked via trafiQ Ai").catch(() => {});
         }
       }
-      writeAudit(user.id, next ? "IP_BLOCKED" : "IP_UNBLOCKED", rec.ipAddress);
+      await writeAudit(user.id, next ? "IP_BLOCKED" : "IP_UNBLOCKED", rec.ipAddress);
       return json(req, res, 200, { ok: true });
     }
     if (method === "DELETE") {
-      if (site.cloudflareSyncEnabled && rec.cfRuleId) {
+      if (Number(site.cloudflareSyncEnabled) && rec.cfRuleId) {
         await removeCloudflareBlock(site, rec.cfRuleId).catch(() => {});
       }
-      db.prepare("DELETE FROM blocked_ips WHERE id = ?").run(bid);
-      writeAudit(user.id, "IP_BLOCK_REMOVED", rec.ipAddress);
+      await db.run(`DELETE FROM "blocked_ips" WHERE "id" = ?`, bid);
+      await writeAudit(user.id, "IP_BLOCK_REMOVED", rec.ipAddress);
       return json(req, res, 200, { ok: true });
     }
   }
 
   // ---------- INCIDENTS RESPONSE CENTER ----------
   if (method === "GET" && pathname === "/api/incidents") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
-    const ids = scopedWebsiteIds(db, user);
-    if (!ids.length && !user.isStaff) return json(req, res, 200, { incidents: [] });
-    const incidents = user.isStaff
-      ? db.prepare("SELECT i.*, w.name AS websiteName FROM incidents i JOIN websites w ON w.id = i.websiteId ORDER BY i.id DESC LIMIT 100").all()
-      : db.prepare(`SELECT i.*, w.name AS websiteName FROM incidents i JOIN websites w ON w.id = i.websiteId WHERE i.websiteId IN (${ids.join(",")}) ORDER BY i.id DESC LIMIT 100`).all();
+    const ids = await scopedWebsiteIds(db, user);
+    if (!ids.length && !Number(user.isStaff)) return json(req, res, 200, { incidents: [] });
+    const incidents = Number(user.isStaff)
+      ? await db.all(`SELECT i.*, w."name" AS "websiteName" FROM "incidents" i JOIN "websites" w ON w."id" = i."websiteId" ORDER BY i."id" DESC LIMIT 100`)
+      : await db.all(`SELECT i.*, w."name" AS "websiteName" FROM "incidents" i JOIN "websites" w ON w."id" = i."websiteId" WHERE i."websiteId" IN (${ids.map(Number).join(",")}) ORDER BY i."id" DESC LIMIT 100`);
     return json(req, res, 200, { incidents });
   }
 
   const incMatch = pathname.match(/^\/api\/incidents\/(\d+)\/action$/);
   if (method === "POST" && incMatch) {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
     const incId = Number(incMatch[1]);
-    const inc = db.prepare("SELECT * FROM incidents WHERE id = ?").get(incId);
+    const inc = await db.get(`SELECT * FROM "incidents" WHERE "id" = ?`, incId);
     if (!inc) return json(req, res, 404, { error: "Incident not found." });
-    const site = db.prepare("SELECT * FROM websites WHERE id = ?").get(inc.websiteId);
+    const site = await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, inc.websiteId);
     if (!canAccessWebsite(user, site)) return json(req, res, 403, { error: "Forbidden." });
 
     const body = await readBody(req);
     const act = body.action;
     const now = new Date().toISOString();
     if (act === "resolve") {
-      db.prepare("UPDATE incidents SET status = 'RESOLVED', resolvedAt = ?, mitigationSummary = ? WHERE id = ?")
-        .run(now, `${inc.mitigationSummary} · Marked resolved by ${user.username}`, incId);
-      writeAudit(user.id, "INCIDENT_RESOLVED", inc.code);
+      await db.run(
+        `UPDATE "incidents" SET "status" = 'RESOLVED', "resolvedAt" = ?, "mitigationSummary" = ? WHERE "id" = ?`,
+        now,
+        `${inc.mitigationSummary} · Marked resolved by ${user.username}`,
+        incId
+      );
+      await writeAudit(user.id, "INCIDENT_RESOLVED", inc.code);
     } else if (act === "escalate_under_attack") {
-      db.prepare("UPDATE websites SET underAttackMode = 1, securityLevel = 'UNDER_ATTACK', updatedAt = ? WHERE id = ?").run(now, site.id);
-      db.prepare("UPDATE incidents SET status = 'MITIGATING', mitigationSummary = ? WHERE id = ?")
-        .run("Playbook executed: Under Attack Mode enabled & auto-block active", incId);
-      writeAudit(user.id, "INCIDENT_PLAYBOOK_UNDER_ATTACK", `${inc.code} -> ${site.name}`);
+      await db.run(`UPDATE "websites" SET "underAttackMode" = 1, "securityLevel" = 'UNDER_ATTACK', "updatedAt" = ? WHERE "id" = ?`, now, site.id);
+      await db.run(
+        `UPDATE "incidents" SET "status" = 'MITIGATING', "mitigationSummary" = ? WHERE "id" = ?`,
+        "Playbook executed: Under Attack Mode enabled & auto-block active",
+        incId
+      );
+      await writeAudit(user.id, "INCIDENT_PLAYBOOK_UNDER_ATTACK", `${inc.code} -> ${site.name}`);
     } else if (act === "reopen") {
-      db.prepare("UPDATE incidents SET status = 'OPEN', resolvedAt = NULL WHERE id = ?").run(incId);
-      writeAudit(user.id, "INCIDENT_REOPENED", inc.code);
+      await db.run(`UPDATE "incidents" SET "status" = 'OPEN', "resolvedAt" = NULL WHERE "id" = ?`, incId);
+      await writeAudit(user.id, "INCIDENT_REOPENED", inc.code);
     }
-    return json(req, res, 200, { incident: db.prepare("SELECT i.*, w.name AS websiteName FROM incidents i JOIN websites w ON w.id = i.websiteId WHERE i.id = ?").get(incId) });
+    return json(req, res, 200, {
+      incident: await db.get(
+        `SELECT i.*, w."name" AS "websiteName" FROM "incidents" i JOIN "websites" w ON w."id" = i."websiteId" WHERE i."id" = ?`,
+        incId
+      ),
+    });
   }
 
   // ---------- PRODUCTION EDGE BEACON INGEST API (WITH RATE LIMIT + SIGNED BEACON CHECK) ----------
@@ -1017,14 +1104,12 @@ async function handleApi(req, res, urlObj) {
       if (!tokLimit.allowed) {
         return json(req, res, 429, { error: "Zone ingest rate limit exceeded." }, { allowAnyCors: true, retryAfterSec: tokLimit.retryAfterSec });
       }
-      site = db.prepare("SELECT * FROM websites WHERE verificationToken = ?").get(String(token));
+      site = await db.get(`SELECT * FROM "websites" WHERE "verificationToken" = ?`, String(token));
       if (!site) return json(req, res, 401, { error: "Invalid X-Website-Token." }, { allowAnyCors: true });
 
-      // If request came from a browser beacon with signature, verify HMAC signature
       if (body.beaconSig !== undefined && !verifyBeaconSignature(site.verificationToken, body.beaconTs, body.beaconSig)) {
         return json(req, res, 401, { error: "Invalid or expired beacon signature." }, { allowAnyCors: true });
       }
-      // If Origin header is sent by a browser, enforce that it matches either this dashboard or the registered zone host
       const origin = req.headers.origin;
       if (origin && body.beaconSig) {
         try {
@@ -1037,17 +1122,17 @@ async function handleApi(req, res, urlObj) {
         } catch { /* ignore malformed origin */ }
       }
     } else {
-      user = requireAuth(req, res, urlObj);
+      user = await requireAuth(req, res, urlObj);
       if (!user) return;
-      site = db.prepare("SELECT * FROM websites WHERE id = ?").get(Number(body.websiteId));
+      site = await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, Number(body.websiteId));
       if (!site || !canAccessWebsite(user, site)) return json(req, res, 403, { error: "Forbidden." });
     }
 
     try {
       const sourceIp = String(body.sourceIp || clientIp);
       const country = String(body.country || req.headers["cf-ipcountry"] || req.headers["x-country"] || "Global");
-      const features = body.features || computeFeaturesFromBeacon(site, sourceIp, body);
-      const out = recordFlowEvent({
+      const features = body.features || await computeFeaturesFromBeacon(site, sourceIp, body);
+      const out = await recordFlowEvent({
         website: site,
         sourceIp,
         deviceId: body.deviceId || "",
@@ -1065,10 +1150,10 @@ async function handleApi(req, res, urlObj) {
 
   // ---------- ML ENDPOINTS (WITH RATE LIMIT + VERSIONING/ROLLBACK) ----------
   if (method === "GET" && pathname === "/api/ml/metrics") {
-    const user = requireAuth(req, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
-    const fbCount = db.prepare("SELECT COUNT(*) AS c FROM ml_feedback").get().c;
-    const runs = listModelRuns();
+    const fbCount = Number((await db.get(`SELECT COUNT(*) AS c FROM "ml_feedback"`))?.c || 0);
+    const runs = await listModelRuns();
     return json(req, res, 200, {
       ...getMetrics(),
       pending_feedback_count: fbCount,
@@ -1078,23 +1163,23 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (method === "GET" && pathname === "/api/ml/versions") {
-    const user = requireAuth(req, urlObj, true);
+    const user = await requireAuth(req, urlObj, true);
     if (!user) return;
-    return json(req, res, 200, { versions: listModelRuns() });
+    return json(req, res, 200, { versions: await listModelRuns() });
   }
 
   if (method === "POST" && pathname === "/api/ml/rollback") {
-    const user = requireAuth(req, res, urlObj, true);
+    const user = await requireAuth(req, urlObj, true);
     if (!user) return;
     const body = await readBody(req);
-    const metrics = rollbackToModelRun(String(body.versionTag || ""));
+    const metrics = await rollbackToModelRun(String(body.versionTag || ""));
     reloadModels();
-    writeAudit(user.id, "ML_MODEL_ROLLBACK", String(body.versionTag || ""));
-    return json(req, res, 200, { ok: true, metrics, versions: listModelRuns() });
+    await writeAudit(user.id, "ML_MODEL_ROLLBACK", String(body.versionTag || ""));
+    return json(req, res, 200, { ok: true, metrics, versions: await listModelRuns() });
   }
 
   if (method === "POST" && pathname === "/api/ml/predict") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
     const mlLim = checkRateLimit("ml_predict", String(user.id), 45, 60_000);
     if (!mlLim.allowed) return json(req, res, 429, { error: "ML inference rate limit exceeded." }, { retryAfterSec: mlLim.retryAfterSec });
@@ -1103,10 +1188,10 @@ async function handleApi(req, res, urlObj) {
     const result = predictFlow(body.features || body);
     let savedLog = null;
     if (body.websiteId) {
-      const site = db.prepare("SELECT * FROM websites WHERE id = ?").get(Number(body.websiteId));
+      const site = await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, Number(body.websiteId));
       if (!site || !canAccessWebsite(user, site)) return json(req, res, 403, { error: "Forbidden." });
       try {
-        const recorded = recordFlowEvent({
+        const recorded = await recordFlowEvent({
           website: site,
           sourceIp: body.sourceIp || extractClientIp(req),
           protocol: body.protocol || "HTTPS",
@@ -1124,7 +1209,7 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (method === "POST" && pathname === "/api/ml/batch") {
-    const user = requireAuth(req, res, urlObj);
+    const user = await requireAuth(req, urlObj);
     if (!user) return;
     const mlLim = checkRateLimit("ml_batch", String(user.id), 10, 60_000);
     if (!mlLim.allowed) return json(req, res, 429, { error: "CSV batch rate limit exceeded." }, { retryAfterSec: mlLim.retryAfterSec });
@@ -1195,63 +1280,67 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (method === "POST" && pathname === "/api/ml/train") {
-    const user = requireAuth(req, res, urlObj, true);
+    const user = await requireAuth(req, urlObj, true);
     if (!user) return;
     const body = await readBody(req);
-    const feedbackRows = db.prepare("SELECT * FROM ml_feedback ORDER BY id DESC LIMIT 500").all();
+    const feedbackRows = await db.all(`SELECT * FROM "ml_feedback" ORDER BY "id" DESC LIMIT 500`);
     const nTrees = Math.min(Math.max(Number(body.nTrees) || 24, 10), 40);
     const gbdtTrees = Math.min(Math.max(Number(body.gbdtTrees) || 28, 10), 45);
     const mlpEpochs = Math.min(Math.max(Number(body.mlpEpochs) || 42, 15), 80);
 
     const { metrics, ensembleBundle } = trainAllModels({ feedbackRows, nTrees, gbdtTrees, mlpEpochs });
-    const versionTag = saveModelRunSnapshot(ensembleBundle, metrics);
+    const versionTag = await saveModelRunSnapshot(ensembleBundle, metrics);
     reloadModels();
-    writeAudit(user.id, "ML_MODEL_RETRAINED", `${versionTag}: Accuracy ${metrics.accuracy}%, Feedback ${feedbackRows.length}`);
-    return json(req, res, 200, { ok: true, versionTag, metrics, versions: listModelRuns() });
+    await writeAudit(user.id, "ML_MODEL_RETRAINED", `${versionTag}: Accuracy ${metrics.accuracy}%, Feedback ${feedbackRows.length}`);
+    return json(req, res, 200, { ok: true, versionTag, metrics, versions: await listModelRuns() });
   }
 
   // ---------- ADMIN OBSERVABILITY, BACKUPS & MANAGEMENT ----------
   if (method === "GET" && pathname === "/api/admin/observability") {
-    const user = requireAuth(req, res, urlObj, true);
+    const user = await requireAuth(req, urlObj, true);
     if (!user) return;
-    return json(req, res, 200, getObservabilitySnapshot());
+    return json(req, res, 200, await getObservabilitySnapshot());
   }
 
   if (method === "POST" && pathname === "/api/admin/backup") {
-    const user = requireAuth(req, res, urlObj, true);
+    const user = await requireAuth(req, urlObj, true);
     if (!user) return;
-    const backup = createHotBackup();
-    writeAudit(user.id, "DB_BACKUP_CREATED", backup.name);
+    const backup = await createHotBackup();
+    await writeAudit(user.id, "DB_BACKUP_CREATED", backup.name);
     return json(req, res, 201, { ok: true, backup });
   }
 
   if (method === "GET" && pathname.startsWith("/api/admin/backups/")) {
-    const user = requireAuth(req, res, urlObj, true);
+    const user = await requireAuth(req, urlObj, true);
     if (!user) return;
     const name = path.basename(pathname.split("/").pop() || "");
     const target = path.join(BACKUPS_DIR, name);
-    if (!name.endsWith(".db") || !fs.existsSync(target)) {
+    if (!(name.endsWith(".db") || name.endsWith(".json")) || !fs.existsSync(target)) {
       return json(req, res, 404, { error: "Backup file not found." });
     }
     securityHeaders(req, res);
     res.writeHead(200, {
-      "Content-Type": "application/octet-stream",
+      "Content-Type": name.endsWith(".json") ? "application/json" : "application/octet-stream",
       "Content-Disposition": `attachment; filename="${name}"`,
     });
     return fs.createReadStream(target).pipe(res);
   }
 
   if (method === "GET" && pathname === "/api/admin/overview") {
-    const user = requireAuth(req, res, urlObj, true);
+    const user = await requireAuth(req, urlObj, true);
     if (!user) return;
-    const users = db.prepare("SELECT id, username, email, isStaff, isActive, dateJoined FROM users ORDER BY id DESC").all().map(sanitizeUser);
-    const websites = db.prepare("SELECT * FROM websites ORDER BY id DESC").all().map(hydrateWebsite);
-    const totalLogs = db.prepare("SELECT COUNT(*) AS c FROM traffic_logs").get().c;
-    const threats = db.prepare("SELECT l.*, w.name AS websiteName, u.username AS ownerUsername FROM traffic_logs l LEFT JOIN websites w ON w.id = l.websiteId LEFT JOIN users u ON u.id = w.ownerId WHERE l.prediction = 'DDoS' ORDER BY l.id DESC LIMIT 15").all();
-    const totalThreats = db.prepare("SELECT COUNT(*) AS c FROM traffic_logs WHERE prediction = 'DDoS'").get().c;
-    const blockedCount = db.prepare("SELECT COUNT(*) AS c FROM blocked_ips WHERE active = 1").get().c;
+    const users = (await db.all(`SELECT "id", "username", "email", "isStaff", "isActive", "dateJoined" FROM "users" ORDER BY "id" DESC`)).map(sanitizeUser);
+    const websites = (await db.all(`SELECT * FROM "websites" ORDER BY "id" DESC`)).map(hydrateWebsite);
+    const totalLogs = Number((await db.get(`SELECT COUNT(*) AS c FROM "traffic_logs"`))?.c || 0);
+    const threats = await db.all(`
+      SELECT l.*, w."name" AS "websiteName", u."username" AS "ownerUsername"
+      FROM "traffic_logs" l LEFT JOIN "websites" w ON w."id" = l."websiteId" LEFT JOIN "users" u ON u."id" = w."ownerId"
+      WHERE l."prediction" = 'DDoS' ORDER BY l."id" DESC LIMIT 15
+    `);
+    const totalThreats = Number((await db.get(`SELECT COUNT(*) AS c FROM "traffic_logs" WHERE "prediction" = 'DDoS'`))?.c || 0);
+    const blockedCount = Number((await db.get(`SELECT COUNT(*) AS c FROM "blocked_ips" WHERE "active" = 1`))?.c || 0);
     const ts15m = new Date(Date.now() - 15 * MIN).toISOString();
-    const activeSources = db.prepare("SELECT COUNT(DISTINCT sourceIp) AS c FROM traffic_logs WHERE timestamp >= ?").get(ts15m).c;
+    const activeSources = Number((await db.get(`SELECT COUNT(DISTINCT "sourceIp") AS c FROM "traffic_logs" WHERE "timestamp" >= ?`, ts15m))?.c || 0);
     return json(req, res, 200, {
       users,
       websites,
@@ -1260,61 +1349,61 @@ async function handleApi(req, res, urlObj) {
       blockedCount,
       activeSources,
       recentThreats: threats,
-      live: buildLiveStats(db, user),
+      live: await buildLiveStats(db, user),
     });
   }
 
   if (method === "GET" && pathname === "/api/admin/users") {
-    const user = requireAuth(req, res, urlObj, true);
+    const user = await requireAuth(req, urlObj, true);
     if (!user) return;
-    const users = db.prepare(`
-      SELECT u.*, (SELECT COUNT(*) FROM websites w WHERE w.ownerId = u.id) AS websiteCount
-      FROM users u ORDER BY u.id ASC
-    `).all().map((u) => ({ ...sanitizeUser(u), websiteCount: u.websiteCount }));
+    const users = (await db.all(`
+      SELECT u.*, (SELECT COUNT(*) FROM "websites" w WHERE w."ownerId" = u."id") AS "websiteCount"
+      FROM "users" u ORDER BY u."id" ASC
+    `)).map((u) => ({ ...sanitizeUser(u), websiteCount: Number(u.websiteCount || 0) }));
     return json(req, res, 200, { users });
   }
 
   const adminUserMatch = pathname.match(/^\/api\/admin\/users\/(\d+)$/);
   if (adminUserMatch) {
-    const user = requireAuth(req, res, urlObj, true);
+    const user = await requireAuth(req, urlObj, true);
     if (!user) return;
     const targetId = Number(adminUserMatch[1]);
-    if (targetId === user.id) return json(req, res, 400, { error: "You cannot modify or delete your own admin account here." });
-    const target = db.prepare("SELECT * FROM users WHERE id = ?").get(targetId);
+    if (targetId === Number(user.id)) return json(req, res, 400, { error: "You cannot modify or delete your own admin account here." });
+    const target = await db.get(`SELECT * FROM "users" WHERE "id" = ?`, targetId);
     if (!target) return json(req, res, 404, { error: "User not found." });
 
     if (method === "PATCH") {
-      const next = target.isActive ? 0 : 1;
-      db.prepare("UPDATE users SET isActive = ? WHERE id = ?").run(next, targetId);
-      writeAudit(user.id, "USER_STATUS_CHANGED", `${target.username}: ${next ? "ACTIVE" : "DISABLED"}`);
+      const next = Number(target.isActive) ? 0 : 1;
+      await db.run(`UPDATE "users" SET "isActive" = ? WHERE "id" = ?`, next, targetId);
+      await writeAudit(user.id, "USER_STATUS_CHANGED", `${target.username}: ${next ? "ACTIVE" : "DISABLED"}`);
       return json(req, res, 200, { ok: true });
     }
     if (method === "DELETE") {
-      db.prepare("DELETE FROM users WHERE id = ?").run(targetId);
-      writeAudit(user.id, "USER_DELETED", target.username);
+      await db.run(`DELETE FROM "users" WHERE "id" = ?`, targetId);
+      await writeAudit(user.id, "USER_DELETED", target.username);
       return json(req, res, 200, { ok: true });
     }
   }
 
   if (method === "POST" && pathname === "/api/admin/website-access") {
-    const user = requireAuth(req, res, urlObj, true);
+    const user = await requireAuth(req, urlObj, true);
     if (!user) return;
     const body = await readBody(req);
-    const site = db.prepare("SELECT * FROM websites WHERE id = ?").get(Number(body.websiteId));
-    const targetUser = db.prepare("SELECT * FROM users WHERE id = ? AND isActive = 1").get(Number(body.userId));
+    const site = await db.get(`SELECT * FROM "websites" WHERE "id" = ?`, Number(body.websiteId));
+    const targetUser = await db.get(`SELECT * FROM "users" WHERE "id" = ? AND "isActive" = 1`, Number(body.userId));
     if (!site || !targetUser) return json(req, res, 400, { error: "Valid website and active user required." });
-    db.prepare("UPDATE websites SET ownerId = ?, updatedAt = ? WHERE id = ?").run(targetUser.id, new Date().toISOString(), site.id);
-    writeAudit(user.id, "WEBSITE_OWNER_CHANGED", `${site.name} -> ${targetUser.username}`);
+    await db.run(`UPDATE "websites" SET "ownerId" = ?, "updatedAt" = ? WHERE "id" = ?`, targetUser.id, new Date().toISOString(), site.id);
+    await writeAudit(user.id, "WEBSITE_OWNER_CHANGED", `${site.name} -> ${targetUser.username}`);
     return json(req, res, 200, { ok: true });
   }
 
   if (method === "GET" && pathname === "/api/admin/audit") {
-    const user = requireAuth(req, res, urlObj, true);
+    const user = await requireAuth(req, urlObj, true);
     if (!user) return;
     const q = (urlObj.searchParams.get("search") || "").trim().toLowerCase();
-    let logs = db.prepare(`
-      SELECT a.*, u.username FROM audit_logs a LEFT JOIN users u ON u.id = a.userId ORDER BY a.id DESC LIMIT 400
-    `).all();
+    let logs = await db.all(`
+      SELECT a.*, u."username" FROM "audit_logs" a LEFT JOIN "users" u ON u."id" = a."userId" ORDER BY a."id" DESC LIMIT 400
+    `);
     if (q) {
       logs = logs.filter((a) => [a.username, a.action, a.details, a.ip].some((v) => String(v || "").toLowerCase().includes(q)));
     }
@@ -1322,9 +1411,9 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (method === "POST" && pathname === "/api/admin/reset") {
-    const user = requireAuth(req, res, urlObj, true);
+    const user = await requireAuth(req, urlObj, true);
     if (!user) return;
-    resetDatabase();
+    await resetDatabase();
     return json(req, res, 200, { ok: true });
   }
 
@@ -1356,10 +1445,10 @@ function serveStatic(req, res, urlObj) {
   fs.createReadStream(filePath).pipe(res);
 }
 
-// Initialize DB, baseline model version, alert retry queue & backup/retention schedule
-getDb();
+// Initialize DB (PostgreSQL when DATABASE_URL is set, otherwise SQLite WAL), baseline model version, alert queue & maintenance schedule
+await initDb();
 reloadModels();
-ensureBaselineModelRun(getMetrics());
+await ensureBaselineModelRun(getMetrics());
 startAlertRetryWorker();
 startMaintenanceSchedule();
 
@@ -1393,12 +1482,12 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`trafiQ Ai Production Server listening on http://localhost:${PORT}`);
+  console.log(`trafiQ Ai Production Server (${getDb().backendLabel}) listening on http://localhost:${PORT}`);
 });
 
 function shutdown() {
-  server.close(() => {
-    try { getDb().close(); } catch {}
+  server.close(async () => {
+    try { await getDb().close(); } catch {}
     process.exit(0);
   });
   setTimeout(() => process.exit(1), 5000).unref();

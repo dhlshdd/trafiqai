@@ -10,7 +10,7 @@ const AUDIT_RETENTION_DAYS = Math.max(7, Number(process.env.TRAFIQ_AUDIT_RETENTI
 export function listBackups() {
   fs.mkdirSync(BACKUPS_DIR, { recursive: true });
   return fs.readdirSync(BACKUPS_DIR)
-    .filter((f) => f.endsWith(".db"))
+    .filter((f) => f.endsWith(".db") || f.endsWith(".json"))
     .map((name) => {
       const stat = fs.statSync(path.join(BACKUPS_DIR, name));
       return { name, sizeBytes: stat.size, createdAt: stat.mtime.toISOString() };
@@ -18,15 +18,36 @@ export function listBackups() {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export function createHotBackup() {
+export async function createHotBackup() {
   const db = getDb();
   fs.mkdirSync(BACKUPS_DIR, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const filename = `trafiq-backup-${stamp}.db`;
-  const dest = path.join(BACKUPS_DIR, filename);
-  // SQLite VACUUM INTO creates a clean, consistent, compacted hot snapshot without blocking WAL readers
-  const escaped = dest.replace(/'/g, "''");
-  db.exec(`VACUUM INTO '${escaped}';`);
+
+  let filename;
+  let dest;
+  if (db.isPostgres) {
+    filename = `trafiq-pg-backup-${stamp}.json`;
+    dest = path.join(BACKUPS_DIR, filename);
+    const tables = [
+      "users", "api_keys", "websites", "traffic_logs", "waf_rules",
+      "blocked_ips", "incidents", "audit_logs", "ml_feedback", "model_runs", "alert_deliveries",
+    ];
+    const snapshot = {
+      exportedAt: new Date().toISOString(),
+      backend: "PostgreSQL",
+      tables: {},
+    };
+    for (const table of tables) {
+      snapshot.tables[table] = await db.all(`SELECT * FROM "${table}" ORDER BY "id" ASC`);
+    }
+    fs.writeFileSync(dest, JSON.stringify(snapshot, null, 2));
+  } else {
+    filename = `trafiq-backup-${stamp}.db`;
+    dest = path.join(BACKUPS_DIR, filename);
+    // SQLite VACUUM INTO creates a clean, consistent, compacted hot snapshot without blocking WAL readers
+    const escaped = dest.replace(/'/g, "''");
+    await db.exec(`VACUUM INTO '${escaped}';`);
+  }
 
   // Prune older backups beyond retention count
   const all = listBackups();
@@ -36,15 +57,18 @@ export function createHotBackup() {
   return { name: filename, sizeBytes: fs.statSync(dest).size, createdAt: new Date().toISOString() };
 }
 
-export function runDataRetentionCleanup() {
+export async function runDataRetentionCleanup() {
   const db = getDb();
   const logCutoff = new Date(Date.now() - LOG_RETENTION_DAYS * 86400_000).toISOString();
   const auditCutoff = new Date(Date.now() - AUDIT_RETENTION_DAYS * 86400_000).toISOString();
   const alertCutoff = new Date(Date.now() - 30 * 86400_000).toISOString();
 
-  const logsDeleted = db.prepare("DELETE FROM traffic_logs WHERE timestamp < ?").run(logCutoff).changes;
-  const auditDeleted = db.prepare("DELETE FROM audit_logs WHERE timestamp < ?").run(auditCutoff).changes;
-  const alertsDeleted = db.prepare("DELETE FROM alert_deliveries WHERE createdAt < ? AND status IN ('DELIVERED', 'FAILED')").run(alertCutoff).changes;
+  const logsDeleted = (await db.run(`DELETE FROM "traffic_logs" WHERE "timestamp" < ?`, logCutoff)).changes;
+  const auditDeleted = (await db.run(`DELETE FROM "audit_logs" WHERE "timestamp" < ?`, auditCutoff)).changes;
+  const alertsDeleted = (await db.run(
+    `DELETE FROM "alert_deliveries" WHERE "createdAt" < ? AND "status" IN ('DELIVERED', 'FAILED')`,
+    alertCutoff
+  )).changes;
 
   return { logsDeleted, auditDeleted, alertsDeleted };
 }
@@ -55,12 +79,13 @@ export function startMaintenanceSchedule() {
   if (maintenanceTimer) return;
   // Run retention cleanup every 6 hours and automated hot backup every 24 hours
   let lastBackupAt = 0;
-  const tick = () => {
+  const tick = async () => {
     try {
-      runDataRetentionCleanup();
+      await runDataRetentionCleanup();
       if (Date.now() - lastBackupAt >= 24 * 60 * 60 * 1000) {
-        if (!listBackups().length || Date.now() - new Date(listBackups()[0].createdAt).getTime() >= 23 * 3600_000) {
-          createHotBackup();
+        const existing = listBackups();
+        if (!existing.length || Date.now() - new Date(existing[0].createdAt).getTime() >= 23 * 3600_000) {
+          await createHotBackup();
         }
         lastBackupAt = Date.now();
       }

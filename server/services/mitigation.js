@@ -9,36 +9,48 @@ import { broadcastEvent } from "./sse.js";
 const MIN = 60 * 1000;
 const MAX_LOGS_DB = 10000;
 
-export function writeAudit(userId, action, details = "", ip = null) {
+export async function writeAudit(userId, action, details = "", ip = null) {
   const db = getDb();
-  db.prepare(
-    "INSERT INTO audit_logs (userId, action, ip, details, timestamp) VALUES (?, ?, ?, ?, ?)"
-  ).run(userId ?? null, action, ip ?? null, String(details || ""), new Date().toISOString());
+  await db.run(
+    `INSERT INTO "audit_logs" ("userId", "action", "ip", "details", "timestamp") VALUES (?, ?, ?, ?, ?)`,
+    userId ?? null,
+    action,
+    ip ?? null,
+    String(details || ""),
+    new Date().toISOString()
+  );
 }
 
 /** Deactivate expired temporary IP blocks automatically. */
-export function expireTimedBlocks(websiteId = null) {
+export async function expireTimedBlocks(websiteId = null) {
   const db = getDb();
   const nowIso = new Date().toISOString();
   if (websiteId) {
-    db.prepare(
-      "UPDATE blocked_ips SET active = 0 WHERE websiteId = ? AND active = 1 AND expiresAt IS NOT NULL AND expiresAt <= ?"
-    ).run(websiteId, nowIso);
+    await db.run(
+      `UPDATE "blocked_ips" SET "active" = 0 WHERE "websiteId" = ? AND "active" = 1 AND "expiresAt" IS NOT NULL AND "expiresAt" <= ?`,
+      websiteId,
+      nowIso
+    );
   } else {
-    db.prepare(
-      "UPDATE blocked_ips SET active = 0 WHERE active = 1 AND expiresAt IS NOT NULL AND expiresAt <= ?"
-    ).run(nowIso);
+    await db.run(
+      `UPDATE "blocked_ips" SET "active" = 0 WHERE "active" = 1 AND "expiresAt" IS NOT NULL AND "expiresAt" <= ?`,
+      nowIso
+    );
   }
 }
 
-export function computeFeaturesFromBeacon(website, sourceIp, payload = {}) {
+export async function computeFeaturesFromBeacon(website, sourceIp, payload = {}) {
   const db = getDb();
   const cutoff = new Date(Date.now() - 10_000).toISOString();
   let recentHits = 1;
   if (website && sourceIp) {
-    recentHits += db.prepare(
-      "SELECT COUNT(*) AS c FROM traffic_logs WHERE websiteId = ? AND sourceIp = ? AND timestamp >= ?"
-    ).get(website.id, sourceIp, cutoff).c;
+    const row = await db.get(
+      `SELECT COUNT(*) AS c FROM "traffic_logs" WHERE "websiteId" = ? AND "sourceIp" = ? AND "timestamp" >= ?`,
+      website.id,
+      sourceIp,
+      cutoff
+    );
+    recentHits += Number(row?.c || 0);
   }
 
   const durMs = Math.max(Number(payload.duration_ms) || 120, 1);
@@ -85,7 +97,7 @@ export function computeFeaturesFromBeacon(website, sourceIp, payload = {}) {
 export async function dispatchAlert(website, { log = null, result = null, isTest = false } = {}) {
   const db = getDb();
   if (!website) return [false, "No website specified."];
-  const owner = db.prepare("SELECT * FROM users WHERE id = ?").get(website.ownerId);
+  const owner = await db.get(`SELECT * FROM "users" WHERE "id" = ?`, website.ownerId);
   const recipient = (owner?.email || "").trim();
   const hasWebhook = !!(owner?.webhookEnabled && owner?.webhookUrl);
 
@@ -99,13 +111,13 @@ export async function dispatchAlert(website, { log = null, result = null, isTest
     if (website.lastAlertSentAt && now - new Date(website.lastAlertSentAt).getTime() < 5 * MIN) {
       return [false, "Alert cooldown active."];
     }
-    db.prepare("UPDATE websites SET lastAlertSentAt = ? WHERE id = ?").run(new Date().toISOString(), website.id);
+    await db.run(`UPDATE "websites" SET "lastAlertSentAt" = ? WHERE "id" = ?`, new Date().toISOString(), website.id);
   }
 
   const sig = result?.attack_signature || log?.attackType || "DDoS / Malicious Traffic";
   const subject = `[trafiQ Ai] ${isTest ? "Test Alert" : "Threat Alert"}: ${website.name} (${sig})`;
   const textBody = [
-    `trafiQ Ai Security Alert`,
+    "trafiQ Ai Security Alert",
     `Zone: ${website.name} (${website.url})`,
     `Event: ${isTest ? "Test Notification" : "DDoS / Malicious Flow Detected"}`,
     `Attack Signature: ${sig}`,
@@ -151,7 +163,7 @@ export async function dispatchAlert(website, { log = null, result = null, isTest
   }
 
   const summary = channels.join(" | ");
-  writeAudit(
+  await writeAudit(
     website.ownerId,
     isTest ? "ATTACK_ALERT_TEST" : "ATTACK_ALERT_DISPATCHED",
     `${website.name} (${sig}) — ${summary}`,
@@ -161,31 +173,43 @@ export async function dispatchAlert(website, { log = null, result = null, isTest
   return [true, summary];
 }
 
-function evaluateWafAndMitigate(db, website, sourceIp, protocol, requestPath, result, userId = null) {
+async function evaluateWafAndMitigate(tx, website, sourceIp, protocol, requestPath, result, userId = null) {
   const isThreat = !!result.is_threat;
   const confidence = Number(result.confidence || 0);
   let action = "ALLOWED";
   if (!website) return action;
 
-  expireTimedBlocks(website.id);
+  const nowIso = new Date().toISOString();
+  await tx.run(
+    `UPDATE "blocked_ips" SET "active" = 0 WHERE "websiteId" = ? AND "active" = 1 AND "expiresAt" IS NOT NULL AND "expiresAt" <= ?`,
+    website.id,
+    nowIso
+  );
 
   if (sourceIp) {
-    const activeBlock = db.prepare(
-      "SELECT id FROM blocked_ips WHERE websiteId = ? AND ipAddress = ? AND active = 1"
-    ).get(website.id, sourceIp);
+    const activeBlock = await tx.get(
+      `SELECT "id" FROM "blocked_ips" WHERE "websiteId" = ? AND "ipAddress" = ? AND "active" = 1`,
+      website.id,
+      sourceIp
+    );
     if (activeBlock) return "BLOCKED";
   }
 
   const minAgo = new Date(Date.now() - MIN).toISOString();
   const ipRpm = sourceIp
-    ? db.prepare("SELECT COUNT(*) AS c FROM traffic_logs WHERE websiteId = ? AND sourceIp = ? AND timestamp >= ?").get(website.id, sourceIp, minAgo).c
+    ? Number((await tx.get(
+        `SELECT COUNT(*) AS c FROM "traffic_logs" WHERE "websiteId" = ? AND "sourceIp" = ? AND "timestamp" >= ?`,
+        website.id,
+        sourceIp,
+        minAgo
+      ))?.c || 0)
     : 0;
 
   if (sourceIp && website.rateLimitRpm && ipRpm >= website.rateLimitRpm) {
     action = "RATE_LIMITED";
   }
 
-  const rules = db.prepare("SELECT * FROM waf_rules WHERE websiteId = ? AND enabled = 1").all(website.id);
+  const rules = await tx.all(`SELECT * FROM "waf_rules" WHERE "websiteId" = ? AND "enabled" = 1`, website.id);
   for (const rule of rules) {
     const target = String(rule.targetValue || "").trim();
     let matched = false;
@@ -198,7 +222,7 @@ function evaluateWafAndMitigate(db, website, sourceIp, protocol, requestPath, re
     } else if (rule.ruleType === "JS_CHALLENGE" && isThreat) matched = true;
 
     if (matched) {
-      db.prepare("UPDATE waf_rules SET hits = hits + 1 WHERE id = ?").run(rule.id);
+      await tx.run(`UPDATE "waf_rules" SET "hits" = "hits" + 1 WHERE "id" = ?`, rule.id);
       if (rule.action === "BLOCK") { action = "BLOCKED"; break; }
       if (rule.action === "CHALLENGE") action = "CHALLENGED";
       else if (rule.action === "RATE_LIMIT") action = "RATE_LIMITED";
@@ -217,14 +241,13 @@ function evaluateWafAndMitigate(db, website, sourceIp, protocol, requestPath, re
       action = "BLOCKED";
       if (sourceIp && validateIpOrCidr(sourceIp)) {
         const expiresAt = new Date(Date.now() + 60 * MIN).toISOString();
-        db.prepare(`
-          INSERT INTO blocked_ips (websiteId, ipAddress, reason, active, expiresAt, createdById, createdAt)
-          VALUES (?, ?, ?, 1, ?, ?, ?)
-          ON CONFLICT(websiteId, ipAddress) DO UPDATE SET
-            active = 1,
-            reason = excluded.reason,
-            expiresAt = excluded.expiresAt
-        `).run(
+        await tx.run(
+          `INSERT INTO "blocked_ips" ("websiteId", "ipAddress", "reason", "active", "expiresAt", "createdById", "createdAt")
+           VALUES (?, ?, ?, 1, ?, ?, ?)
+           ON CONFLICT("websiteId", "ipAddress") DO UPDATE SET
+             "active" = 1,
+             "reason" = EXCLUDED."reason",
+             "expiresAt" = EXCLUDED."expiresAt"`,
           website.id,
           sourceIp,
           `Auto-mitigated ${result.attack_signature || "DDoS"} (${confidence.toFixed(1)}%)`,
@@ -239,31 +262,32 @@ function evaluateWafAndMitigate(db, website, sourceIp, protocol, requestPath, re
   return action;
 }
 
-function updateIncidentCluster(db, website, log, result) {
+async function updateIncidentCluster(tx, website, log, result) {
   if (!website || !result.is_threat) return null;
   const tenMinAgo = new Date(Date.now() - 10 * MIN).toISOString();
-  const existing = db.prepare(`
-    SELECT * FROM incidents
-    WHERE websiteId = ? AND status IN ('OPEN', 'MITIGATING') AND lastSeenAt >= ?
-    ORDER BY id DESC LIMIT 1
-  `).get(website.id, tenMinAgo);
+  const existing = await tx.get(
+    `SELECT * FROM "incidents"
+     WHERE "websiteId" = ? AND "status" IN ('OPEN', 'MITIGATING') AND "lastSeenAt" >= ?
+     ORDER BY "id" DESC LIMIT 1`,
+    website.id,
+    tenMinAgo
+  );
 
   const isBlocked = log.actionTaken === "BLOCKED" ? 1 : 0;
 
   if (existing) {
-    const nextCount = existing.eventCount + 1;
-    const nextBlocked = existing.blockedCount + isBlocked;
-    const nextPeak = Math.max(existing.peakScore, result.threat_score || 0);
+    const nextCount = Number(existing.eventCount) + 1;
+    const nextBlocked = Number(existing.blockedCount) + isBlocked;
+    const nextPeak = Math.max(Number(existing.peakScore), Number(result.threat_score || 0));
     const severity = nextCount >= 25 || nextPeak >= 95 ? "CRITICAL" : nextCount >= 8 ? "HIGH" : "MEDIUM";
     const status = nextBlocked > 0 && existing.status === "OPEN" ? "MITIGATING" : existing.status;
 
-    db.prepare(`
-      UPDATE incidents
-      SET eventCount = ?, blockedCount = ?, peakScore = ?, severity = ?, status = ?,
-          attackVector = ?, topIp = ?, topCountry = ?, lastSeenAt = ?,
-          mitigationSummary = ?
-      WHERE id = ?
-    `).run(
+    await tx.run(
+      `UPDATE "incidents"
+       SET "eventCount" = ?, "blockedCount" = ?, "peakScore" = ?, "severity" = ?, "status" = ?,
+           "attackVector" = ?, "topIp" = ?, "topCountry" = ?, "lastSeenAt" = ?,
+           "mitigationSummary" = ?
+       WHERE "id" = ?`,
       nextCount,
       nextBlocked,
       nextPeak,
@@ -276,24 +300,25 @@ function updateIncidentCluster(db, website, log, result) {
       `${nextBlocked}/${nextCount} malicious flows auto-mitigated at edge`,
       existing.id
     );
-    return { incident: db.prepare("SELECT * FROM incidents WHERE id = ?").get(existing.id), isNew: false };
+    return { incident: await tx.get(`SELECT * FROM "incidents" WHERE "id" = ?`, existing.id), isNew: false };
   }
 
   const twoMinAgo = new Date(Date.now() - 2 * MIN).toISOString();
-  const recentThreatCount = db.prepare(
-    "SELECT COUNT(*) AS c FROM traffic_logs WHERE websiteId = ? AND prediction = 'DDoS' AND timestamp >= ?"
-  ).get(website.id, twoMinAgo).c;
+  const recentThreatCount = Number((await tx.get(
+    `SELECT COUNT(*) AS c FROM "traffic_logs" WHERE "websiteId" = ? AND "prediction" = 'DDoS' AND "timestamp" >= ?`,
+    website.id,
+    twoMinAgo
+  ))?.c || 0);
 
   if (recentThreatCount < 2) return null;
 
-  const seq = db.prepare("SELECT COALESCE(MAX(id), 0) + 1 AS nextId FROM incidents").get().nextId;
+  const seq = Number((await tx.get(`SELECT COALESCE(MAX("id"), 0) + 1 AS "nextId" FROM "incidents"`))?.nextId || 1);
   const code = `INC-${String(seq).padStart(4, "0")}`;
   const title = `${result.attack_signature || "DDoS Surge"} targeting ${website.name}`;
 
-  const info = db.prepare(`
-    INSERT INTO incidents (code, websiteId, title, severity, status, attackVector, eventCount, blockedCount, peakScore, topIp, topCountry, mitigationSummary, startedAt, lastSeenAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
+  const info = await tx.run(
+    `INSERT INTO "incidents" ("code", "websiteId", "title", "severity", "status", "attackVector", "eventCount", "blockedCount", "peakScore", "topIp", "topCountry", "mitigationSummary", "startedAt", "lastSeenAt")
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     code,
     website.id,
     title,
@@ -309,26 +334,25 @@ function updateIncidentCluster(db, website, log, result) {
     log.timestamp,
     log.timestamp
   );
-  return { incident: db.prepare("SELECT * FROM incidents WHERE id = ?").get(info.lastInsertRowid), isNew: true };
+  return { incident: await tx.get(`SELECT * FROM "incidents" WHERE "id" = ?`, info.lastInsertRowid), isNew: true };
 }
 
-export function recordFlowEvent({ website, sourceIp, deviceId = "", protocol = "HTTPS", requestPath = "/", country = "Global", features, userId = null, skipVerifyCheck = false }) {
+export async function recordFlowEvent({ website, sourceIp, deviceId = "", protocol = "HTTPS", requestPath = "/", country = "Global", features, userId = null, skipVerifyCheck = false }) {
   if (website && !skipVerifyCheck && (website.verificationStatus !== "VERIFIED" || !website.monitoringEnabled)) {
     throw new Error("Only verified websites with active monitoring can record live traffic.");
   }
 
   const result = predictFlow(features);
 
-  const { log, incidentInfo } = runInTransaction((db) => {
-    const action = evaluateWafAndMitigate(db, website, sourceIp, protocol, requestPath, result, userId);
+  const { log, incidentInfo } = await runInTransaction(async (tx) => {
+    const action = await evaluateWafAndMitigate(tx, website, sourceIp, protocol, requestPath, result, userId);
     const now = new Date().toISOString();
 
-    const info = db.prepare(`
-      INSERT INTO traffic_logs (
-        timestamp, websiteId, sourceIp, destinationIp, protocol, requestPath, country,
-        attackType, attackClass, actionTaken, prediction, confidence, threatScore, consensus, featuresJson, deviceId, createdById
-      ) VALUES (?, ?, ?, '10.0.0.1', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
+    const info = await tx.run(
+      `INSERT INTO "traffic_logs" (
+        "timestamp", "websiteId", "sourceIp", "destinationIp", "protocol", "requestPath", "country",
+        "attackType", "attackClass", "actionTaken", "prediction", "confidence", "threatScore", "consensus", "featuresJson", "deviceId", "createdById"
+      ) VALUES (?, ?, ?, '10.0.0.1', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       now,
       website ? website.id : null,
       sourceIp || "0.0.0.0",
@@ -347,29 +371,36 @@ export function recordFlowEvent({ website, sourceIp, deviceId = "", protocol = "
       userId ?? null
     );
 
-    if (info.lastInsertRowid % 100 === 0) {
-      db.prepare(`
-        DELETE FROM traffic_logs
-        WHERE id NOT IN (SELECT id FROM traffic_logs ORDER BY id DESC LIMIT ?)
-      `).run(MAX_LOGS_DB);
+    if (Number(info.lastInsertRowid) % 100 === 0) {
+      await tx.run(
+        `DELETE FROM "traffic_logs"
+         WHERE "id" NOT IN (SELECT "id" FROM "traffic_logs" ORDER BY "id" DESC LIMIT ?)`,
+        MAX_LOGS_DB
+      );
     }
 
-    const row = db.prepare("SELECT * FROM traffic_logs WHERE id = ?").get(info.lastInsertRowid);
+    const row = await tx.get(`SELECT * FROM "traffic_logs" WHERE "id" = ?`, info.lastInsertRowid);
     let incRes = null;
 
     if (website) {
-      db.prepare(`
-        UPDATE websites
-        SET totalRequests = totalRequests + 1,
-            lastSeen = ?,
-            benignRequests = benignRequests + ?,
-            maliciousRequests = maliciousRequests + ?,
-            lastAttackAt = CASE WHEN ? = 1 THEN ? ELSE lastAttackAt END
-        WHERE id = ?
-      `).run(now, result.is_threat ? 0 : 1, result.is_threat ? 1 : 0, result.is_threat ? 1 : 0, now, website.id);
+      await tx.run(
+        `UPDATE "websites"
+         SET "totalRequests" = "totalRequests" + 1,
+             "lastSeen" = ?,
+             "benignRequests" = "benignRequests" + ?,
+             "maliciousRequests" = "maliciousRequests" + ?,
+             "lastAttackAt" = CASE WHEN ? = 1 THEN ? ELSE "lastAttackAt" END
+         WHERE "id" = ?`,
+        now,
+        result.is_threat ? 0 : 1,
+        result.is_threat ? 1 : 0,
+        result.is_threat ? 1 : 0,
+        now,
+        website.id
+      );
 
       if (result.is_threat) {
-        incRes = updateIncidentCluster(db, website, row, result);
+        incRes = await updateIncidentCluster(tx, website, row, result);
       }
     }
     return { log: row, incidentInfo: incRes };
@@ -383,7 +414,7 @@ export function recordFlowEvent({ website, sourceIp, deviceId = "", protocol = "
   }
   if (website && log.actionTaken === "BLOCKED" && website.cloudflareSyncEnabled && log.sourceIp) {
     pushCloudflareBlock(website, log.sourceIp, `trafiQ Ai ${result.attack_signature || "DDoS"}`)
-      .then((rid) => { if (rid) writeAudit(website.ownerId, "CF_FIREWALL_SYNCED", `${log.sourceIp} -> ${rid}`); })
+      .then((rid) => { if (rid) return writeAudit(website.ownerId, "CF_FIREWALL_SYNCED", `${log.sourceIp} -> ${rid}`); })
       .catch((err) => writeAudit(website.ownerId, "CF_FIREWALL_ERROR", `${log.sourceIp}: ${err.message}`));
   }
   broadcastEvent("flow_event", { log, websiteId: website?.id ?? null }, website?.ownerId ?? null);

@@ -2,7 +2,7 @@ services:
   - type: web
     name: trafiq-ai
     runtime: docker
-    plan: starter
+    plan: free
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
@@ -11,6 +11,8 @@ services:
         value: 4000
       - key: FORCE_HTTPS
         value: "true"
+      - key: DATABASE_URL
+        sync: false
       - key: TRAFIQ_DATA_DIR
         value: /app/server/data
       - key: TRAFIQ_ALLOWED_ORIGINS
@@ -31,7 +33,3 @@ services:
         sync: false
       - key: SMTP_FROM
         sync: false
-    disk:
-      name: trafiq-sqlite-data
-      mountPath: /app/server/data
-      sizeGB: 1

@@ -21,7 +21,7 @@ export function AdminUsers() {
   };
   return (
     <>
-      <PageHeader kicker="ADMINISTRATION" title="Users">Manage platform accounts backed by SQLite without exposing credentials.</PageHeader>
+      <PageHeader kicker="ADMINISTRATION" title="Users">Manage platform accounts backed by {db ? "PostgreSQL / SQLite" : "the database"} without exposing credentials.</PageHeader>
       <div className="panel"><div className="table-wrap"><table>
         <thead><tr><th>Username</th><th>Email</th><th>Status</th><th>Joined</th><th>Websites</th><th>Role</th><th>Actions</th></tr></thead>
         <tbody>{db.users.map((u) => (
@@ -186,7 +186,7 @@ export function AdminSystemConfig() {
     setBackingUp(true);
     try {
       const res = await api.post("/api/admin/backup");
-      flash(`Hot SQLite backup created: ${res.backup.name}`);
+      flash(`Database backup created: ${res.backup.name}`);
       loadObs();
     } catch (err) {
       flash(err.message, "error");
@@ -223,7 +223,7 @@ export function AdminSystemConfig() {
   return (
     <>
       <PageHeader kicker="PRODUCTION OBSERVABILITY & BACKUPS" title="Edge System Settings"
-        right={<button type="button" className="primary-button" onClick={triggerBackup} disabled={backingUp}>{backingUp ? "Backing up…" : "💾 Create SQLite Hot Backup"}</button>}>
+        right={<button type="button" className="primary-button" onClick={triggerBackup} disabled={backingUp}>{backingUp ? "Backing up…" : "💾 Create Database Backup"}</button>}>
         Runtime hardening, server health, API &amp; AI latency, drift detection, alert delivery queue, and automated database backups.
       </PageHeader>
 
@@ -239,7 +239,7 @@ export function AdminSystemConfig() {
       <div className="panel" style={{ marginBottom: 16 }}><div className="config-list">
         <div><span>Deployment Environment</span><strong>{import.meta.env.MODE === "production" ? "Production (Full-Stack)" : "Development (Vite + Node API)"}</strong></div>
         <div><span>HTTPS Redirect Enforcement</span><strong>{backendInfo?.forceHttps ? "Active (FORCE_HTTPS=true)" : "Handled by Reverse Proxy"}</strong></div>
-        <div><span>Database Backend</span><strong>{backendInfo?.backend || "Node.js + SQLite (WAL)"}</strong></div>
+        <div><span>Database Backend</span><strong>{backendInfo?.backend || "PostgreSQL / SQLite"}</strong></div>
         <div><span>JWT Signing Key</span><strong>{backendInfo?.envJwtSecret ? "Configured via TRAFIQ_JWT_SECRET" : "Auto-persisted cryptographic key (.jwt_secret)"}</strong></div>
         <div><span>Edge Rate Limiting</span><strong>Auth (12/5m) · Ingest (180/m IP, 900/m zone) · ML (45/m)</strong></div>
         <div><span>CORS Policy</span><strong>{backendInfo?.strictCors ? "Restricted to TRAFIQ_ALLOWED_ORIGINS" : "Same-origin / Header-matched (+ signed beacons)"}</strong></div>
@@ -249,7 +249,7 @@ export function AdminSystemConfig() {
 
       <div className="dashboard-grid">
         <div className="panel">
-          <div className="panel-header"><div><span className="page-kicker">SQLITE HOT BACKUPS (VACUUM INTO)</span><h2>Database Snapshots</h2></div></div>
+          <div className="panel-header"><div><span className="page-kicker">DATABASE SNAPSHOTS (SQLITE / JSON EXPORT)</span><h2>Database Snapshots</h2></div></div>
           <div className="table-wrap">
             <table>
               <thead><tr><th>Backup File</th><th>Size</th><th>Created</th><th>Action</th></tr></thead>
